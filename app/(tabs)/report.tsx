@@ -1,0 +1,474 @@
+import React, { useState, useEffect } from 'react';
+import { View, Text, StyleSheet, TextInput, Pressable, ScrollView, Alert, Platform, ActivityIndicator, KeyboardAvoidingView } from 'react-native';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { MaterialCommunityIcons, Ionicons } from '@expo/vector-icons';
+import { Image } from 'expo-image';
+import * as ImagePicker from 'expo-image-picker';
+import * as Location from 'expo-location';
+import * as Haptics from 'expo-haptics';
+import { useMutation, useQueryClient } from '@tanstack/react-query';
+import { router } from 'expo-router';
+import colors from '@/constants/colors';
+import { IssueCategory } from '@/constants/categories';
+import { createReport } from '@/lib/data-store';
+import { useAuth } from '@/lib/auth-context';
+import CategoryPicker from '@/components/CategoryPicker';
+
+export default function ReportScreen() {
+  const insets = useSafeAreaInsets();
+  const queryClient = useQueryClient();
+  const { refreshUser } = useAuth();
+  const webTopInset = Platform.OS === 'web' ? 67 : 0;
+
+  const [title, setTitle] = useState('');
+  const [description, setDescription] = useState('');
+  const [category, setCategory] = useState<IssueCategory | null>(null);
+  const [imageUris, setImageUris] = useState<string[]>([]);
+  const [location, setLocation] = useState<{ latitude: number; longitude: number } | null>(null);
+  const [address, setAddress] = useState('');
+  const [loadingLocation, setLoadingLocation] = useState(false);
+  const [locationError, setLocationError] = useState('');
+
+  useEffect(() => {
+    captureLocation();
+  }, []);
+
+  async function captureLocation() {
+    setLoadingLocation(true);
+    setLocationError('');
+    try {
+      if (Platform.OS === 'web') {
+        setLocation({ latitude: 12.9716, longitude: 77.5946 });
+        setAddress('Bengaluru, Karnataka, India');
+        if (typeof navigator !== 'undefined' && navigator.geolocation) {
+          navigator.geolocation.getCurrentPosition(
+            (position) => {
+              setLocation({ latitude: position.coords.latitude, longitude: position.coords.longitude });
+              setAddress(`${position.coords.latitude.toFixed(4)}, ${position.coords.longitude.toFixed(4)}`);
+            },
+            () => {},
+            { timeout: 5000 }
+          );
+        }
+      } else {
+        const { status } = await Location.requestForegroundPermissionsAsync();
+        if (status !== 'granted') {
+          setLocation({ latitude: 12.9716, longitude: 77.5946 });
+          setAddress('Bengaluru, Karnataka, India (default)');
+          setLoadingLocation(false);
+          return;
+        }
+
+        const loc = await Location.getCurrentPositionAsync({ accuracy: Location.Accuracy.Balanced });
+        setLocation({ latitude: loc.coords.latitude, longitude: loc.coords.longitude });
+
+        try {
+          const [geo] = await Location.reverseGeocodeAsync({
+            latitude: loc.coords.latitude,
+            longitude: loc.coords.longitude,
+          });
+          if (geo) {
+            const parts = [geo.street, geo.district, geo.city, geo.region].filter(Boolean);
+            setAddress(parts.join(', '));
+          }
+        } catch {
+          setAddress(`${loc.coords.latitude.toFixed(4)}, ${loc.coords.longitude.toFixed(4)}`);
+        }
+      }
+    } catch (e) {
+      setLocation({ latitude: 12.9716, longitude: 77.5946 });
+      setAddress('Bengaluru, Karnataka, India (default)');
+    } finally {
+      setLoadingLocation(false);
+    }
+  }
+
+  async function pickImage() {
+    const { status } = await ImagePicker.requestMediaLibraryPermissionsAsync();
+    if (status !== 'granted') {
+      Alert.alert('Permission needed', 'Please allow access to your photo library.');
+      return;
+    }
+
+    const result = await ImagePicker.launchImageLibraryAsync({
+      mediaTypes: ['images'],
+      quality: 0.7,
+      allowsMultipleSelection: true,
+      selectionLimit: 5 - imageUris.length,
+    });
+
+    if (!result.canceled) {
+      setImageUris(prev => [...prev, ...result.assets.map(a => a.uri)].slice(0, 5));
+    }
+  }
+
+  async function takePhoto() {
+    const { status } = await ImagePicker.requestCameraPermissionsAsync();
+    if (status !== 'granted') {
+      Alert.alert('Permission needed', 'Please allow access to your camera.');
+      return;
+    }
+
+    const result = await ImagePicker.launchCameraAsync({
+      quality: 0.7,
+    });
+
+    if (!result.canceled) {
+      setImageUris(prev => [...prev, result.assets[0].uri].slice(0, 5));
+    }
+  }
+
+  const removeImage = (index: number) => {
+    setImageUris(prev => prev.filter((_, i) => i !== index));
+  };
+
+  const submitMutation = useMutation({
+    mutationFn: async () => {
+      if (!title.trim() || title.trim().length < 10) throw new Error('Title must be at least 10 characters');
+      if (!description.trim() || description.trim().length < 30) throw new Error('Description must be at least 30 characters');
+      if (!category) throw new Error('Please select a category');
+      if (!location) throw new Error('Location is required');
+
+      return createReport({
+        title: title.trim(),
+        description: description.trim(),
+        category,
+        latitude: location.latitude,
+        longitude: location.longitude,
+        address: address || 'Unknown location',
+        imageUris,
+      });
+    },
+    onSuccess: async () => {
+      if (Platform.OS !== 'web') {
+        Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
+      }
+      await refreshUser();
+      queryClient.invalidateQueries({ queryKey: ['reports'] });
+      queryClient.invalidateQueries({ queryKey: ['myReports'] });
+      queryClient.invalidateQueries({ queryKey: ['leaderboard'] });
+      setTitle('');
+      setDescription('');
+      setCategory(null);
+      setImageUris([]);
+      Alert.alert('Report Submitted', 'Your civic issue report has been submitted successfully. You earned 5 impact points!', [
+        { text: 'View Reports', onPress: () => router.push('/(tabs)/my-reports') },
+        { text: 'OK' },
+      ]);
+    },
+    onError: (err: Error) => {
+      Alert.alert('Error', err.message);
+    },
+  });
+
+  const canSubmit = title.trim().length >= 10 && description.trim().length >= 30 && category && location;
+
+  return (
+    <KeyboardAvoidingView
+      style={styles.container}
+      behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
+      keyboardVerticalOffset={90}
+    >
+      <ScrollView
+        style={styles.scroll}
+        contentContainerStyle={[styles.content, { paddingBottom: Platform.OS === 'web' ? 34 + 84 + 20 : 120 }]}
+        keyboardShouldPersistTaps="handled"
+        showsVerticalScrollIndicator={false}
+      >
+        <View style={[styles.headerSection, { paddingTop: (insets.top || webTopInset) + 8 }]}>
+          <Text style={styles.headerTitle}>Report Issue</Text>
+          <Text style={styles.headerSubtitle}>Help improve your community</Text>
+        </View>
+
+        <View style={styles.section}>
+          <Text style={styles.sectionLabel}>Category</Text>
+          <CategoryPicker selected={category} onSelect={setCategory} />
+        </View>
+
+        <View style={styles.section}>
+          <Text style={styles.sectionLabel}>Title</Text>
+          <TextInput
+            style={styles.input}
+            placeholder="Brief title of the issue (min 10 chars)"
+            placeholderTextColor={colors.textTertiary}
+            value={title}
+            onChangeText={setTitle}
+            maxLength={100}
+          />
+          <Text style={styles.charCount}>{title.length}/100</Text>
+        </View>
+
+        <View style={styles.section}>
+          <Text style={styles.sectionLabel}>Description</Text>
+          <TextInput
+            style={[styles.input, styles.textArea]}
+            placeholder="Describe the issue in detail (min 30 chars)"
+            placeholderTextColor={colors.textTertiary}
+            value={description}
+            onChangeText={setDescription}
+            multiline
+            numberOfLines={4}
+            maxLength={1000}
+            textAlignVertical="top"
+          />
+          <Text style={styles.charCount}>{description.length}/1000</Text>
+        </View>
+
+        <View style={styles.section}>
+          <Text style={styles.sectionLabel}>Photos</Text>
+          <View style={styles.imageSection}>
+            {imageUris.map((uri, i) => (
+              <View key={i} style={styles.imageWrapper}>
+                <Image source={{ uri }} style={styles.imageThumb} contentFit="cover" />
+                <Pressable style={styles.removeImage} onPress={() => removeImage(i)}>
+                  <Ionicons name="close-circle" size={22} color={colors.error} />
+                </Pressable>
+              </View>
+            ))}
+            {imageUris.length < 5 && (
+              <View style={styles.imageActions}>
+                <Pressable style={styles.imageButton} onPress={takePhoto}>
+                  <MaterialCommunityIcons name="camera" size={24} color={colors.primary} />
+                  <Text style={styles.imageButtonText}>Camera</Text>
+                </Pressable>
+                <Pressable style={styles.imageButton} onPress={pickImage}>
+                  <MaterialCommunityIcons name="image-multiple" size={24} color={colors.primary} />
+                  <Text style={styles.imageButtonText}>Gallery</Text>
+                </Pressable>
+              </View>
+            )}
+          </View>
+        </View>
+
+        <View style={styles.section}>
+          <Text style={styles.sectionLabel}>Location</Text>
+          <View style={styles.locationCard}>
+            {loadingLocation ? (
+              <View style={styles.locationLoading}>
+                <ActivityIndicator color={colors.primary} />
+                <Text style={styles.locationLoadingText}>Getting your location...</Text>
+              </View>
+            ) : locationError ? (
+              <Pressable style={styles.locationError} onPress={captureLocation}>
+                <MaterialCommunityIcons name="map-marker-alert" size={24} color={colors.error} />
+                <Text style={styles.locationErrorText}>{locationError}</Text>
+                <Text style={styles.retryText}>Tap to retry</Text>
+              </Pressable>
+            ) : location ? (
+              <View style={styles.locationInfo}>
+                <MaterialCommunityIcons name="map-marker-check" size={24} color={colors.accent} />
+                <View style={styles.locationDetails}>
+                  <Text style={styles.locationAddress} numberOfLines={2}>{address}</Text>
+                  <Text style={styles.locationCoords}>
+                    {location.latitude.toFixed(6)}, {location.longitude.toFixed(6)}
+                  </Text>
+                </View>
+                <Pressable onPress={captureLocation}>
+                  <MaterialCommunityIcons name="refresh" size={20} color={colors.primaryLight} />
+                </Pressable>
+              </View>
+            ) : null}
+          </View>
+        </View>
+
+        <Pressable
+          testID="submit-report-button"
+          accessibilityRole="button"
+          style={({ pressed }) => [
+            styles.submitButton,
+            !canSubmit && styles.submitDisabled,
+            pressed && canSubmit && styles.submitPressed,
+          ]}
+          onPress={() => submitMutation.mutate()}
+          disabled={!canSubmit || submitMutation.isPending}
+        >
+          {submitMutation.isPending ? (
+            <ActivityIndicator color="#fff" />
+          ) : (
+            <>
+              <MaterialCommunityIcons name="send" size={20} color="#fff" />
+              <Text style={styles.submitText}>Submit Report</Text>
+            </>
+          )}
+        </Pressable>
+      </ScrollView>
+    </KeyboardAvoidingView>
+  );
+}
+
+const styles = StyleSheet.create({
+  container: {
+    flex: 1,
+    backgroundColor: colors.background,
+  },
+  scroll: {
+    flex: 1,
+  },
+  content: {
+    paddingHorizontal: 16,
+  },
+  headerSection: {
+    marginBottom: 20,
+    paddingHorizontal: 4,
+  },
+  headerTitle: {
+    fontSize: 28,
+    fontFamily: 'Inter_700Bold',
+    color: colors.text,
+  },
+  headerSubtitle: {
+    fontSize: 14,
+    fontFamily: 'Inter_400Regular',
+    color: colors.textSecondary,
+    marginTop: 4,
+  },
+  section: {
+    marginBottom: 20,
+  },
+  sectionLabel: {
+    fontSize: 14,
+    fontFamily: 'Inter_600SemiBold',
+    color: colors.text,
+    marginBottom: 10,
+  },
+  input: {
+    backgroundColor: colors.surface,
+    borderRadius: 12,
+    paddingHorizontal: 16,
+    paddingVertical: 14,
+    fontSize: 15,
+    fontFamily: 'Inter_400Regular',
+    color: colors.text,
+    borderWidth: 1,
+    borderColor: colors.border,
+  },
+  textArea: {
+    minHeight: 100,
+    paddingTop: 14,
+  },
+  charCount: {
+    fontSize: 11,
+    fontFamily: 'Inter_400Regular',
+    color: colors.textTertiary,
+    textAlign: 'right',
+    marginTop: 4,
+  },
+  imageSection: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    gap: 10,
+  },
+  imageWrapper: {
+    position: 'relative',
+  },
+  imageThumb: {
+    width: 80,
+    height: 80,
+    borderRadius: 12,
+    backgroundColor: colors.surfaceSecondary,
+  },
+  removeImage: {
+    position: 'absolute',
+    top: -6,
+    right: -6,
+  },
+  imageActions: {
+    flexDirection: 'row',
+    gap: 10,
+  },
+  imageButton: {
+    width: 80,
+    height: 80,
+    borderRadius: 12,
+    borderWidth: 1.5,
+    borderColor: colors.border,
+    borderStyle: 'dashed',
+    alignItems: 'center',
+    justifyContent: 'center',
+    backgroundColor: colors.surface,
+    gap: 4,
+  },
+  imageButtonText: {
+    fontSize: 10,
+    fontFamily: 'Inter_400Regular',
+    color: colors.primaryLight,
+  },
+  locationCard: {
+    backgroundColor: colors.surface,
+    borderRadius: 12,
+    padding: 16,
+    borderWidth: 1,
+    borderColor: colors.border,
+  },
+  locationLoading: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 12,
+  },
+  locationLoadingText: {
+    fontSize: 14,
+    fontFamily: 'Inter_400Regular',
+    color: colors.textSecondary,
+  },
+  locationError: {
+    alignItems: 'center',
+    gap: 6,
+  },
+  locationErrorText: {
+    fontSize: 14,
+    fontFamily: 'Inter_400Regular',
+    color: colors.error,
+  },
+  retryText: {
+    fontSize: 12,
+    fontFamily: 'Inter_600SemiBold',
+    color: colors.primaryLight,
+  },
+  locationInfo: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 12,
+  },
+  locationDetails: {
+    flex: 1,
+  },
+  locationAddress: {
+    fontSize: 14,
+    fontFamily: 'Inter_400Regular',
+    color: colors.text,
+    lineHeight: 20,
+  },
+  locationCoords: {
+    fontSize: 11,
+    fontFamily: 'Inter_400Regular',
+    color: colors.textTertiary,
+    marginTop: 2,
+  },
+  submitButton: {
+    backgroundColor: colors.accent,
+    borderRadius: 14,
+    paddingVertical: 16,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 8,
+    marginTop: 4,
+    shadowColor: colors.accent,
+    shadowOffset: { width: 0, height: 4 },
+    shadowOpacity: 0.3,
+    shadowRadius: 8,
+    elevation: 4,
+  },
+  submitDisabled: {
+    backgroundColor: colors.textTertiary,
+    shadowOpacity: 0,
+  },
+  submitPressed: {
+    transform: [{ scale: 0.98 }],
+  },
+  submitText: {
+    color: '#fff',
+    fontSize: 16,
+    fontFamily: 'Inter_600SemiBold',
+  },
+});

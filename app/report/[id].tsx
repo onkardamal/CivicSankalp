@@ -1,0 +1,265 @@
+import React from 'react';
+import { View, Text, StyleSheet, ScrollView, Platform } from 'react-native';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { MaterialCommunityIcons } from '@expo/vector-icons';
+import { useLocalSearchParams } from 'expo-router';
+import { useQuery } from '@tanstack/react-query';
+import colors from '@/constants/colors';
+import { getReportById, getStatusUpdates } from '@/lib/data-store';
+import { getCategoryInfo, STATUS_LABELS } from '@/constants/categories';
+import StatusBadge from '@/components/StatusBadge';
+import CategoryIcon from '@/components/CategoryIcon';
+import StatusTimeline from '@/components/StatusTimeline';
+import { Image } from 'expo-image';
+
+function formatDate(dateStr: string): string {
+  return new Date(dateStr).toLocaleDateString('en-IN', {
+    day: 'numeric',
+    month: 'long',
+    year: 'numeric',
+    hour: '2-digit',
+    minute: '2-digit',
+  });
+}
+
+function InfoRow({ icon, label, value }: { icon: string; label: string; value: string }) {
+  return (
+    <View style={infoStyles.row}>
+      <MaterialCommunityIcons name={icon as any} size={18} color={colors.textSecondary} />
+      <View style={infoStyles.content}>
+        <Text style={infoStyles.label}>{label}</Text>
+        <Text style={infoStyles.value}>{value}</Text>
+      </View>
+    </View>
+  );
+}
+
+const infoStyles = StyleSheet.create({
+  row: {
+    flexDirection: 'row',
+    gap: 12,
+    paddingVertical: 10,
+  },
+  content: {
+    flex: 1,
+  },
+  label: {
+    fontSize: 11,
+    fontFamily: 'Inter_400Regular',
+    color: colors.textTertiary,
+    marginBottom: 2,
+  },
+  value: {
+    fontSize: 14,
+    fontFamily: 'Inter_400Regular',
+    color: colors.text,
+    lineHeight: 20,
+  },
+});
+
+export default function ReportDetailScreen() {
+  const { id } = useLocalSearchParams<{ id: string }>();
+  const insets = useSafeAreaInsets();
+
+  const { data: report } = useQuery({
+    queryKey: ['report', id],
+    queryFn: () => getReportById(id),
+    enabled: !!id,
+  });
+
+  const { data: updates = [] } = useQuery({
+    queryKey: ['statusUpdates', id],
+    queryFn: () => getStatusUpdates(id),
+    enabled: !!id,
+  });
+
+  if (!report) {
+    return (
+      <View style={styles.loading}>
+        <MaterialCommunityIcons name="file-document-outline" size={48} color={colors.textTertiary} />
+        <Text style={styles.loadingText}>Loading report...</Text>
+      </View>
+    );
+  }
+
+  const catInfo = getCategoryInfo(report.category);
+
+  return (
+    <ScrollView
+      style={styles.container}
+      contentContainerStyle={[styles.content, { paddingBottom: insets.bottom + 32 }]}
+      showsVerticalScrollIndicator={false}
+    >
+      <View style={detailStyles.statusHeader}>
+        <StatusBadge status={report.status} size="large" />
+        <Text style={detailStyles.priority}>Priority {report.priority}/10</Text>
+      </View>
+
+      <Text style={detailStyles.title}>{report.title}</Text>
+
+      <View style={detailStyles.categoryRow}>
+        <CategoryIcon category={report.category} size={18} />
+        <Text style={detailStyles.categoryLabel}>{catInfo.label}</Text>
+        <Text style={detailStyles.dot}>   </Text>
+        <Text style={detailStyles.dateLabel}>{formatDate(report.createdAt)}</Text>
+      </View>
+
+      <Text style={detailStyles.description}>{report.description}</Text>
+
+      {report.imageUris.length > 0 && (
+        <View style={detailStyles.imageSection}>
+          <Text style={detailStyles.sectionTitle}>Photos</Text>
+          <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={detailStyles.imageScroll}>
+            {report.imageUris.map((uri, i) => (
+              <Image key={i} source={{ uri }} style={detailStyles.image} contentFit="cover" />
+            ))}
+          </ScrollView>
+        </View>
+      )}
+
+      <View style={detailStyles.infoSection}>
+        <Text style={detailStyles.sectionTitle}>Details</Text>
+        <View style={detailStyles.infoCard}>
+          <InfoRow icon="map-marker-outline" label="Location" value={report.address} />
+          <View style={detailStyles.separator} />
+          <InfoRow icon="account-outline" label="Reported by" value={report.reporterName} />
+          <View style={detailStyles.separator} />
+          <InfoRow icon="calendar-outline" label="Reported on" value={formatDate(report.createdAt)} />
+          {report.resolvedAt && (
+            <>
+              <View style={detailStyles.separator} />
+              <InfoRow icon="check-circle-outline" label="Resolved on" value={formatDate(report.resolvedAt)} />
+            </>
+          )}
+          <View style={detailStyles.separator} />
+          <InfoRow icon="map-marker-radius-outline" label="Coordinates" value={`${report.latitude.toFixed(6)}, ${report.longitude.toFixed(6)}`} />
+        </View>
+      </View>
+
+      <View style={detailStyles.timelineSection}>
+        <Text style={detailStyles.sectionTitle}>Status Timeline</Text>
+        <View style={detailStyles.timelineCard}>
+          <StatusTimeline updates={updates} />
+        </View>
+      </View>
+    </ScrollView>
+  );
+}
+
+const styles = StyleSheet.create({
+  container: {
+    flex: 1,
+    backgroundColor: colors.background,
+  },
+  content: {
+    padding: 20,
+  },
+  loading: {
+    flex: 1,
+    alignItems: 'center',
+    justifyContent: 'center',
+    backgroundColor: colors.background,
+    gap: 12,
+  },
+  loadingText: {
+    fontSize: 15,
+    fontFamily: 'Inter_400Regular',
+    color: colors.textSecondary,
+  },
+});
+
+const detailStyles = StyleSheet.create({
+  statusHeader: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'center',
+    marginBottom: 16,
+  },
+  priority: {
+    fontSize: 13,
+    fontFamily: 'Inter_600SemiBold',
+    color: colors.textSecondary,
+  },
+  title: {
+    fontSize: 22,
+    fontFamily: 'Inter_700Bold',
+    color: colors.text,
+    lineHeight: 30,
+    marginBottom: 10,
+  },
+  categoryRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+    marginBottom: 16,
+  },
+  categoryLabel: {
+    fontSize: 14,
+    fontFamily: 'Inter_600SemiBold',
+    color: colors.textSecondary,
+  },
+  dot: {
+    color: colors.textTertiary,
+  },
+  dateLabel: {
+    fontSize: 12,
+    fontFamily: 'Inter_400Regular',
+    color: colors.textTertiary,
+  },
+  description: {
+    fontSize: 15,
+    fontFamily: 'Inter_400Regular',
+    color: colors.text,
+    lineHeight: 24,
+    marginBottom: 24,
+  },
+  sectionTitle: {
+    fontSize: 16,
+    fontFamily: 'Inter_600SemiBold',
+    color: colors.text,
+    marginBottom: 12,
+  },
+  imageSection: {
+    marginBottom: 24,
+  },
+  imageScroll: {
+    gap: 10,
+  },
+  image: {
+    width: 200,
+    height: 150,
+    borderRadius: 12,
+    backgroundColor: colors.surfaceSecondary,
+  },
+  infoSection: {
+    marginBottom: 24,
+  },
+  infoCard: {
+    backgroundColor: colors.surface,
+    borderRadius: 14,
+    padding: 16,
+    shadowColor: '#000',
+    shadowOffset: { width: 0, height: 1 },
+    shadowOpacity: 0.04,
+    shadowRadius: 4,
+    elevation: 1,
+  },
+  separator: {
+    height: 1,
+    backgroundColor: colors.borderLight,
+    marginVertical: 2,
+  },
+  timelineSection: {
+    marginBottom: 16,
+  },
+  timelineCard: {
+    backgroundColor: colors.surface,
+    borderRadius: 14,
+    padding: 16,
+    shadowColor: '#000',
+    shadowOffset: { width: 0, height: 1 },
+    shadowOpacity: 0.04,
+    shadowRadius: 4,
+    elevation: 1,
+  },
+});

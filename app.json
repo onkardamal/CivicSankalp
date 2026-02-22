@@ -1,17 +1,17 @@
 {
   "expo": {
-    "name": "My App",
-    "slug": "my-app",
+    "name": "CivicSankalp",
+    "slug": "civicsankalp",
     "version": "1.0.0",
     "orientation": "portrait",
     "icon": "./assets/images/icon.png",
-    "scheme": "myapp",
+    "scheme": "civicsankalp",
     "userInterfaceStyle": "automatic",
     "newArchEnabled": true,
     "splash": {
       "image": "./assets/images/splash-icon.png",
       "resizeMode": "contain",
-      "backgroundColor": "#ffffff"
+      "backgroundColor": "#1e3a5f"
     },
     "ios": {
       "supportsTablet": false,
