@@ -1,10 +1,12 @@
 import { drizzle } from "drizzle-orm/node-postgres";
-import { eq, desc, sql } from "drizzle-orm";
+import { eq, desc, sql, and, gte, between } from "drizzle-orm";
 import { Pool } from "pg";
 import {
   citizenProfiles,
   reports,
   statusUpdates,
+  reportComments,
+  reportVotes,
   users,
   type CitizenProfile,
   type Report,
@@ -22,11 +24,13 @@ export interface IStorage {
   upsertCitizenProfile(profile: { id: string; fullName: string; phone: string; wardNumber?: string }): Promise<CitizenProfile>;
   updateCitizenProfile(id: string, updates: Partial<CitizenProfile>): Promise<CitizenProfile>;
   deleteCitizenProfile(id: string): Promise<void>;
+  deleteCitizenAccount(id: string): Promise<void>;
 
   // Reports
-  getAllReports(): Promise<Report[]>;
+  getAllReports(limit?: number, offset?: number): Promise<Report[]>;
   getMyReports(reporterId: string): Promise<Report[]>;
   getReportById(id: string): Promise<Report | undefined>;
+  findNearbyRecentReports(lat: number, lng: number, radiusDeg?: number): Promise<Report[]>;
   createReport(data: {
     id: string;
     title: string;
@@ -117,8 +121,8 @@ export class DrizzleStorage implements IStorage {
     await db.delete(citizenProfiles).where(eq(citizenProfiles.id, id));
   }
 
-  async getAllReports(): Promise<Report[]> {
-    return db.select().from(reports).orderBy(desc(reports.createdAt));
+  async getAllReports(limit: number = 50, offset: number = 0): Promise<Report[]> {
+    return db.select().from(reports).orderBy(desc(reports.createdAt)).limit(limit).offset(offset);
   }
 
   async getMyReports(reporterId: string): Promise<Report[]> {
@@ -128,6 +132,17 @@ export class DrizzleStorage implements IStorage {
   async getReportById(id: string): Promise<Report | undefined> {
     const [report] = await db.select().from(reports).where(eq(reports.id, id));
     return report;
+  }
+
+  async findNearbyRecentReports(lat: number, lng: number, radiusDeg: number = 0.005): Promise<Report[]> {
+    const fortyEightHoursAgo = new Date(Date.now() - 48 * 60 * 60 * 1000);
+    return db.select().from(reports).where(
+      and(
+        gte(reports.createdAt, fortyEightHoursAgo),
+        between(reports.latitude, lat - radiusDeg, lat + radiusDeg),
+        between(reports.longitude, lng - radiusDeg, lng + radiusDeg)
+      )
+    ).orderBy(desc(reports.createdAt));
   }
 
   async createReport(data: {
@@ -169,7 +184,26 @@ export class DrizzleStorage implements IStorage {
 
   async deleteReport(id: string): Promise<void> {
     await db.delete(statusUpdates).where(eq(statusUpdates.reportId, id));
+    await db.delete(reportComments).where(eq(reportComments.reportId, id));
+    await db.delete(reportVotes).where(eq(reportVotes.reportId, id));
     await db.delete(reports).where(eq(reports.id, id));
+  }
+
+  async deleteCitizenAccount(id: string): Promise<void> {
+    // Delete all votes by this user
+    await db.delete(reportVotes).where(eq(reportVotes.citizenId, id));
+    
+    // Delete all comments by this user
+    await db.delete(reportComments).where(eq(reportComments.authorId, id));
+    
+    // Find and delete all reports by this user (which cascades to statuses, comments, and votes on those reports)
+    const userReports = await db.select({ id: reports.id }).from(reports).where(eq(reports.reporterId, id));
+    for (const r of userReports) {
+      await this.deleteReport(r.id);
+    }
+    
+    // Finally, delete the citizen profile
+    await db.delete(citizenProfiles).where(eq(citizenProfiles.id, id));
   }
 
   async getStatusUpdates(reportId: string): Promise<StatusUpdate[]> {

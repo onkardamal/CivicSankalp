@@ -135,6 +135,26 @@ export async function submitCitizenFeedback(
   return mapReport(data);
 }
 
+export async function reopenReport(
+  reportId: string,
+  userId: string,
+  note?: string,
+): Promise<Report> {
+  const res = await apiRequest('POST', `/api/reports/${reportId}/reopen`, { note }, { 'X-User-Id': userId });
+  const data = await res.json();
+  return mapReport(data);
+}
+
+export async function confirmReport(
+  reportId: string,
+  userId: string,
+  note?: string,
+): Promise<Report> {
+  const res = await apiRequest('POST', `/api/reports/${reportId}/confirm-resolved`, { note }, { 'X-User-Id': userId });
+  const data = await res.json();
+  return mapReport(data);
+}
+
 export async function getComments(reportId: string): Promise<ReportComment[]> {
   const data = await apiFetch<any[]>(`/api/reports/${reportId}/comments`);
   return data.map(d => ({

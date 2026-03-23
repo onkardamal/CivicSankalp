@@ -6,7 +6,7 @@ import { useLocalSearchParams, router } from 'expo-router';
 import { useQuery, useQueryClient, useMutation } from '@tanstack/react-query';
 import * as Haptics from 'expo-haptics';
 import colors, { shadows } from '@/constants/colors';
-import { getReportById, getStatusUpdates, voteOnReport, unvoteReport, submitCitizenFeedback, getComments, postComment } from '@/lib/data-store';
+import { getReportById, getStatusUpdates, voteOnReport, unvoteReport, confirmReport, reopenReport, getComments, postComment } from '@/lib/data-store';
 import { ReportComment } from '@/lib/types';
 import { getCategoryInfo, STATUS_LABELS } from '@/constants/categories';
 import { getApiUrl } from '@/lib/query-client';
@@ -127,11 +127,19 @@ export default function ReportDetailScreen() {
     upvoteMutation.mutate();
   };
 
-  const feedbackMutation = useMutation({
-    mutationFn: ({ feedback, note }: { feedback: 'confirmed' | 'disputed'; note?: string }) =>
-      submitCitizenFeedback(id, user!.id, feedback, note),
+  const confirmMutation = useMutation({
+    mutationFn: () => confirmReport(id, user!.id),
     onSuccess: () => {
       qc.invalidateQueries({ queryKey: ['report', id] });
+      qc.invalidateQueries({ queryKey: ['statusUpdates', id] });
+    },
+  });
+
+  const reopenMutation = useMutation({
+    mutationFn: (note?: string) => reopenReport(id, user!.id, note),
+    onSuccess: () => {
+      qc.invalidateQueries({ queryKey: ['report', id] });
+      qc.invalidateQueries({ queryKey: ['statusUpdates', id] });
       setShowDisputeNote(false);
       setFeedbackNote('');
     },
@@ -326,8 +334,8 @@ export default function ReportDetailScreen() {
               <View style={detailStyles.feedbackButtons}>
                 <Pressable
                   style={({ pressed }) => [detailStyles.feedbackBtn, detailStyles.feedbackBtnConfirm, pressed && { opacity: 0.75 }]}
-                  onPress={() => feedbackMutation.mutate({ feedback: 'confirmed' })}
-                  disabled={feedbackMutation.isPending}
+                  onPress={() => confirmMutation.mutate()}
+                  disabled={confirmMutation.isPending || reopenMutation.isPending}
                 >
                   <MaterialCommunityIcons name="check" size={16} color="#fff" />
                   <Text style={detailStyles.feedbackBtnText}>Yes, fixed</Text>
@@ -335,10 +343,10 @@ export default function ReportDetailScreen() {
                 <Pressable
                   style={({ pressed }) => [detailStyles.feedbackBtn, detailStyles.feedbackBtnDispute, pressed && { opacity: 0.75 }]}
                   onPress={() => setShowDisputeNote(v => !v)}
-                  disabled={feedbackMutation.isPending}
+                  disabled={confirmMutation.isPending || reopenMutation.isPending}
                 >
-                  <MaterialCommunityIcons name="alert" size={16} color="#fff" />
-                  <Text style={detailStyles.feedbackBtnText}>Not fixed</Text>
+                  <MaterialCommunityIcons name="reload" size={16} color="#fff" />
+                  <Text style={detailStyles.feedbackBtnText}>Not fixed (Reopen)</Text>
                 </Pressable>
               </View>
               {showDisputeNote && (
@@ -354,10 +362,10 @@ export default function ReportDetailScreen() {
                   />
                   <Pressable
                     style={({ pressed }) => [detailStyles.submitDisputeBtn, pressed && { opacity: 0.75 }]}
-                    onPress={() => feedbackMutation.mutate({ feedback: 'disputed', note: feedbackNote })}
-                    disabled={feedbackMutation.isPending}
+                    onPress={() => reopenMutation.mutate(feedbackNote)}
+                    disabled={reopenMutation.isPending}
                   >
-                    <Text style={detailStyles.submitDisputeText}>Submit</Text>
+                    <Text style={detailStyles.submitDisputeText}>Reopen Report</Text>
                   </Pressable>
                 </View>
               )}

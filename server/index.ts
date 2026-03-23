@@ -1,6 +1,11 @@
+import { config as loadEnv } from "dotenv";
+
+// Load local env vars first (common for Windows/local development).
+loadEnv({ path: ".env.local" });
+// Also load default `.env` if present.
+loadEnv();
 import express from "express";
 import type { Request, Response, NextFunction } from "express";
-import { registerRoutes } from "./routes";
 import * as fs from "fs";
 import * as path from "path";
 
@@ -30,15 +35,22 @@ function setupCors(app: express.Application) {
     const origin = req.header("origin");
 
     // Allow localhost origins for Expo web development (any port)
-    const isLocalhost =
+    // Also allow LAN IP accesses (e.g., 192.168.x.x, 10.x.x.x) for physical devices
+    const isLocalhostOrLAN =
       origin?.startsWith("http://localhost:") ||
-      origin?.startsWith("http://127.0.0.1:");
+      origin?.startsWith("http://127.0.0.1:") ||
+      origin?.match(/^http:\/\/(192\.168|10\.|172\.(1[6-9]|2[0-9]|3[0-1]))\./);
 
-    if (origin && (origins.has(origin) || isLocalhost)) {
+    // If EXPO_PUBLIC_DOMAIN is defined, explicitly add it
+    if (process.env.EXPO_PUBLIC_DOMAIN) {
+      origins.add(`https://${process.env.EXPO_PUBLIC_DOMAIN}`);
+    }
+
+    if (origin && (origins.has(origin) || isLocalhostOrLAN)) {
       res.header("Access-Control-Allow-Origin", origin);
       res.header(
         "Access-Control-Allow-Methods",
-        "GET, POST, PUT, DELETE, OPTIONS",
+        "GET, POST, PUT, PATCH, DELETE, OPTIONS",
       );
       res.header("Access-Control-Allow-Headers", "Content-Type, X-User-Id, Authorization");
       res.header("Access-Control-Allow-Credentials", "true");
@@ -234,16 +246,20 @@ function setupErrorHandler(app: express.Application) {
 
   configureExpoAndLanding(app);
 
+  // Import routes after env is loaded, so DB pools are initialized with DATABASE_URL.
+  const { registerRoutes } = await import("./routes");
   const server = await registerRoutes(app);
 
   setupErrorHandler(app);
 
   const port = parseInt(process.env.PORT || "5000", 10);
+  const isWindows = process.platform === "win32";
   server.listen(
     {
       port,
       host: "0.0.0.0",
-      reusePort: true,
+      // Windows often doesn't support SO_REUSEPORT; disable to avoid ENOTSUP.
+      reusePort: !isWindows,
     },
     () => {
       log(`express server serving on port ${port}`);
