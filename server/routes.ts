@@ -506,21 +506,20 @@ export async function registerRoutes(app: Express): Promise<Server> {
       const report = await storage.getReportById(req.params.id);
       if (!report) return res.status(404).json({ error: "Report not found" });
 
-      const currentUpvotedBy: string[] = (report as any).upvotedBy ?? [];
+      const currentUpvotedBy: string[] = report.upvotedBy ?? [];
       const alreadyUpvoted = currentUpvotedBy.includes(userId);
       const newUpvotedBy = alreadyUpvoted
-        ? currentUpvotedBy.filter((id: string) => id !== userId)
+        ? currentUpvotedBy.filter((id) => id !== userId)
         : [...currentUpvotedBy, userId];
 
       await db.update(reports).set({
         upvotedBy: newUpvotedBy,
         upvoteCount: newUpvotedBy.length,
         updatedAt: new Date(),
-      }).where(eq(reports.id, req.params.id));
+      } as object).where(eq(reports.id, req.params.id));
 
-      const updated = await storage.getReportById(req.params.id);
       res.json({
-        upvoteCount: (updated as any).upvoteCount ?? newUpvotedBy.length,
+        upvoteCount: newUpvotedBy.length,
         upvoted: !alreadyUpvoted,
       });
     } catch (e: any) {

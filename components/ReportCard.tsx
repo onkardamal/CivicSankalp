@@ -67,7 +67,7 @@ export default function ReportCard({ report, onPress }: { report: Report; onPres
     },
   });
 
-  const handleUpvote = (e: any) => {
+  const handleUpvote = (e: { stopPropagation?: () => void }) => {
     e.stopPropagation?.();
     if (!userId) return;
     if (Platform.OS !== 'web') {
