@@ -2,17 +2,24 @@ import type { Express, Request, Response, NextFunction } from "express";
 import { createServer, type Server } from "node:http";
 import { randomUUID, createHmac, timingSafeEqual } from "crypto";
 import rateLimit from "express-rate-limit";
-import path from "path";
-import fs from "fs/promises";
+import { Client as ObjectStorageClient } from "@replit/object-storage";
 import { storage } from "./storage";
 import { db } from "./storage";
 import { reports } from "../shared/schema";
 import { eq } from "drizzle-orm";
 
-const UPLOADS_DIR = path.join(process.cwd(), "uploads");
+const BUCKET_ID = process.env.DEFAULT_OBJECT_STORAGE_BUCKET_ID || "";
+const REPLIT_DEV_DOMAIN = process.env.REPLIT_DEV_DOMAIN || process.env.REPLIT_DOMAINS || "";
 
-async function ensureUploadsDir() {
-  await fs.mkdir(UPLOADS_DIR, { recursive: true });
+function getObjectStorageClient() {
+  return new ObjectStorageClient({ bucketId: BUCKET_ID });
+}
+
+function getServerBaseUrl(): string {
+  if (REPLIT_DEV_DOMAIN) {
+    return `https://${REPLIT_DEV_DOMAIN}:5000`;
+  }
+  return "http://localhost:5000";
 }
 
 const POINTS_FOR_REPORT = 5;
@@ -300,10 +307,15 @@ export async function registerRoutes(app: Express): Promise<Server> {
       }
       const ext = mimeType === "image/png" ? "png" : mimeType === "image/gif" ? "gif" : "jpg";
       const filename = `${randomUUID()}.${ext}`;
-      await ensureUploadsDir();
+      const objectKey = `public/${filename}`;
       const buffer = Buffer.from(imageBase64, "base64");
-      await fs.writeFile(path.join(UPLOADS_DIR, filename), buffer);
-      return res.json({ url: `/api/images/${filename}` });
+      const client = getObjectStorageClient();
+      const result = await client.uploadFromBytes(objectKey, buffer);
+      if (!result.ok) {
+        return res.status(500).json({ error: "Failed to upload image to storage" });
+      }
+      const publicUrl = `${getServerBaseUrl()}/api/images/${filename}`;
+      return res.json({ url: publicUrl });
     } catch (e: any) {
       res.status(500).json({ error: e.message });
     }
@@ -315,13 +327,17 @@ export async function registerRoutes(app: Express): Promise<Server> {
       if (!/^[a-f0-9-]+\.(jpg|jpeg|png|gif)$/i.test(filename)) {
         return res.status(400).json({ error: "Invalid filename" });
       }
-      const filePath = path.join(UPLOADS_DIR, filename);
-      const data = await fs.readFile(filePath);
+      const objectKey = `public/${filename}`;
+      const client = getObjectStorageClient();
+      const result = await client.downloadAsBytes(objectKey);
+      if (!result.ok) {
+        return res.status(404).json({ error: "Image not found" });
+      }
       const ext = filename.split(".").pop()?.toLowerCase();
       const contentType = ext === "png" ? "image/png" : ext === "gif" ? "image/gif" : "image/jpeg";
       res.setHeader("Content-Type", contentType);
       res.setHeader("Cache-Control", "public, max-age=31536000, immutable");
-      return res.send(data);
+      return res.send(Buffer.from(result.value as Uint8Array));
     } catch {
       return res.status(404).json({ error: "Image not found" });
     }
