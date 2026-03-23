@@ -2,8 +2,8 @@ import React from 'react';
 import { View, Text, StyleSheet, ScrollView, Platform } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { MaterialCommunityIcons } from '@expo/vector-icons';
-import { useLocalSearchParams } from 'expo-router';
-import { useQuery } from '@tanstack/react-query';
+import { useLocalSearchParams, router } from 'expo-router';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
 import colors from '@/constants/colors';
 import { getReportById, getStatusUpdates } from '@/lib/data-store';
 import { getCategoryInfo, STATUS_LABELS } from '@/constants/categories';
@@ -11,14 +11,13 @@ import StatusBadge from '@/components/StatusBadge';
 import CategoryIcon from '@/components/CategoryIcon';
 import StatusTimeline from '@/components/StatusTimeline';
 import { Image } from 'expo-image';
+import { useAuth } from '@/lib/auth-context';
+import { WithdrawButton } from '@/app/(tabs)/my-reports';
 
 function formatDate(dateStr: string): string {
   return new Date(dateStr).toLocaleDateString('en-IN', {
-    day: 'numeric',
-    month: 'long',
-    year: 'numeric',
-    hour: '2-digit',
-    minute: '2-digit',
+    day: 'numeric', month: 'long', year: 'numeric',
+    hour: '2-digit', minute: '2-digit',
   });
 }
 
@@ -44,6 +43,8 @@ const infoStyles = StyleSheet.create({
 export default function ReportDetailScreen() {
   const { id } = useLocalSearchParams<{ id: string }>();
   const insets = useSafeAreaInsets();
+  const { user } = useAuth();
+  const qc = useQueryClient();
 
   const { data: report } = useQuery({
     queryKey: ['report', id],
@@ -70,6 +71,13 @@ export default function ReportDetailScreen() {
 
   const catInfo = getCategoryInfo(report.category);
   const priorityColor = report.priority >= 8 ? colors.error : report.priority >= 6 ? '#F59E0B' : colors.accent;
+  const isOwner = user?.id && report.reporterId === user.id;
+
+  const handleWithdrawn = () => {
+    qc.invalidateQueries({ queryKey: ['myReports'] });
+    qc.invalidateQueries({ queryKey: ['reports'] });
+    router.back();
+  };
 
   return (
     <ScrollView
@@ -79,9 +87,17 @@ export default function ReportDetailScreen() {
     >
       <View style={detailStyles.statusHeader}>
         <StatusBadge status={report.status} size="large" />
-        <View style={detailStyles.priorityBadge}>
-          <View style={[detailStyles.priorityDot, { backgroundColor: priorityColor }]} />
-          <Text style={[detailStyles.priority, { color: priorityColor }]}>Priority {report.priority}/10</Text>
+        <View style={detailStyles.rightBadges}>
+          {report.isEmergency && (
+            <View style={detailStyles.urgentBadge}>
+              <MaterialCommunityIcons name="alert-circle" size={13} color="#fff" />
+              <Text style={detailStyles.urgentText}>Urgent</Text>
+            </View>
+          )}
+          <View style={detailStyles.priorityBadge}>
+            <View style={[detailStyles.priorityDot, { backgroundColor: priorityColor }]} />
+            <Text style={[detailStyles.priority, { color: priorityColor }]}>Priority {report.priority}/10</Text>
+          </View>
         </View>
       </View>
 
@@ -150,6 +166,25 @@ export default function ReportDetailScreen() {
         </View>
       </View>
 
+      {isOwner && user?.id && (
+        <View style={detailStyles.ownerSection}>
+          <Text style={detailStyles.sectionTitle}>Your Report</Text>
+          <View style={detailStyles.ownerCard}>
+            <Text style={detailStyles.ownerNote}>
+              {report.status === 'pending'
+                ? 'This report is awaiting review. You can withdraw it within 24 hours of submission.'
+                : `Status: ${STATUS_LABELS[report.status]}. Reports that have been reviewed cannot be withdrawn.`}
+            </Text>
+            <WithdrawButton
+              report={report}
+              userId={user.id}
+              onWithdrawn={handleWithdrawn}
+              compact
+            />
+          </View>
+        </View>
+      )}
+
       <View style={detailStyles.timelineSection}>
         <Text style={detailStyles.sectionTitle}>Status Timeline</Text>
         <View style={detailStyles.timelineCard}>
@@ -169,6 +204,13 @@ const styles = StyleSheet.create({
 
 const detailStyles = StyleSheet.create({
   statusHeader: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginBottom: 16 },
+  rightBadges: { flexDirection: 'row', alignItems: 'center', gap: 8 },
+  urgentBadge: {
+    flexDirection: 'row', alignItems: 'center', gap: 4,
+    backgroundColor: colors.error, borderRadius: 8,
+    paddingHorizontal: 8, paddingVertical: 3,
+  },
+  urgentText: { fontSize: 11, fontFamily: 'Inter_700Bold', color: '#fff' },
   priorityBadge: { flexDirection: 'row', alignItems: 'center', gap: 5 },
   priorityDot: { width: 7, height: 7, borderRadius: 4 },
   priority: { fontSize: 13, fontFamily: 'Inter_600SemiBold' },
@@ -178,12 +220,8 @@ const detailStyles = StyleSheet.create({
   dot: { color: colors.textTertiary },
   dateLabel: { fontSize: 12, fontFamily: 'Inter_400Regular', color: colors.textTertiary },
   aiCard: {
-    backgroundColor: colors.accent + '0D',
-    borderRadius: 12,
-    padding: 14,
-    marginBottom: 20,
-    borderWidth: 1,
-    borderColor: colors.accent + '25',
+    backgroundColor: colors.accent + '0D', borderRadius: 12, padding: 14, marginBottom: 20,
+    borderWidth: 1, borderColor: colors.accent + '25',
   },
   aiHeader: { flexDirection: 'row', alignItems: 'center', gap: 6, marginBottom: 8 },
   aiTitle: { fontSize: 12, fontFamily: 'Inter_600SemiBold', color: colors.accent, textTransform: 'uppercase', letterSpacing: 0.5 },
@@ -203,6 +241,12 @@ const detailStyles = StyleSheet.create({
     shadowColor: '#000', shadowOffset: { width: 0, height: 1 }, shadowOpacity: 0.04, shadowRadius: 4, elevation: 1,
   },
   separator: { height: 1, backgroundColor: colors.borderLight, marginVertical: 2 },
+  ownerSection: { marginBottom: 24 },
+  ownerCard: {
+    backgroundColor: colors.surface, borderRadius: 14, padding: 16,
+    borderWidth: 1, borderColor: colors.border,
+  },
+  ownerNote: { fontSize: 13, fontFamily: 'Inter_400Regular', color: colors.textSecondary, lineHeight: 19 },
   timelineSection: { marginBottom: 16 },
   timelineCard: {
     backgroundColor: colors.surface, borderRadius: 14, padding: 16,

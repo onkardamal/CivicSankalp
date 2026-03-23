@@ -14,58 +14,122 @@ import ReportCard from '@/components/ReportCard';
 
 const FILTER_OPTIONS: (IssueStatus | 'all')[] = ['all', 'pending', 'verified', 'in_progress', 'resolved', 'rejected'];
 
-function WithdrawButton({ report, userId, onWithdrawn }: { report: Report; userId: string; onWithdrawn: () => void }) {
+export function WithdrawButton({ report, userId, onWithdrawn, compact = false }: {
+  report: Report;
+  userId: string;
+  onWithdrawn: () => void;
+  compact?: boolean;
+}) {
   const ageMs = Date.now() - new Date(report.createdAt).getTime();
   const canWithdraw = report.status === 'pending' && ageMs < 24 * 60 * 60 * 1000;
+  const [confirming, setConfirming] = useState(false);
+  const [loading, setLoading] = useState(false);
+
   if (!canWithdraw) return null;
 
-  const handleWithdraw = () => {
-    Alert.alert(
-      'Withdraw Report',
-      'Are you sure you want to withdraw this report? This will delete it permanently and reverse the points awarded.',
-      [
-        { text: 'Cancel', style: 'cancel' },
-        {
-          text: 'Withdraw',
-          style: 'destructive',
-          onPress: async () => {
-            try {
-              if (Platform.OS !== 'web') {
-                Haptics.notificationAsync(Haptics.NotificationFeedbackType.Warning);
-              }
-              await withdrawReport(report.id, userId);
-              onWithdrawn();
-            } catch (e: any) {
-              Alert.alert('Error', e?.message || 'Failed to withdraw report. Please try again.');
-            }
-          },
-        },
-      ]
-    );
+  const handleInitial = () => {
+    if (Platform.OS !== 'web') {
+      Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
+      Alert.alert(
+        'Withdraw Report',
+        'This will permanently delete the report and reverse the 5 points awarded. This cannot be undone.',
+        [
+          { text: 'Cancel', style: 'cancel' },
+          { text: 'Yes, Withdraw', style: 'destructive', onPress: handleConfirm },
+        ]
+      );
+    } else {
+      setConfirming(true);
+    }
   };
+
+  const handleConfirm = async () => {
+    setLoading(true);
+    setConfirming(false);
+    try {
+      await withdrawReport(report.id, userId);
+      if (Platform.OS !== 'web') {
+        Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
+      }
+      onWithdrawn();
+    } catch (e: any) {
+      const msg = e?.message || 'Failed to withdraw. Please try again.';
+      if (Platform.OS !== 'web') {
+        Alert.alert('Error', msg);
+      } else {
+        alert(msg);
+      }
+      setLoading(false);
+    }
+  };
+
+  if (confirming) {
+    return (
+      <View style={[withdrawStyles.confirmRow, compact && withdrawStyles.confirmRowCompact]}>
+        <Text style={withdrawStyles.confirmText}>Withdraw this report?</Text>
+        <Pressable style={withdrawStyles.yesBtn} onPress={handleConfirm}>
+          <Text style={withdrawStyles.yesBtnText}>{loading ? '...' : 'Yes'}</Text>
+        </Pressable>
+        <Pressable style={withdrawStyles.noBtn} onPress={() => setConfirming(false)}>
+          <Text style={withdrawStyles.noBtnText}>No</Text>
+        </Pressable>
+      </View>
+    );
+  }
 
   return (
     <Pressable
-      style={({ pressed }) => [withdrawStyles.btn, pressed && withdrawStyles.btnPressed]}
-      onPress={handleWithdraw}
+      style={({ pressed }) => [
+        withdrawStyles.btn,
+        compact && withdrawStyles.btnCompact,
+        pressed && withdrawStyles.btnPressed,
+        loading && withdrawStyles.btnLoading,
+      ]}
+      onPress={handleInitial}
+      disabled={loading}
     >
       <MaterialCommunityIcons name="delete-outline" size={14} color={colors.error} />
-      <Text style={withdrawStyles.text}>Withdraw</Text>
+      <Text style={withdrawStyles.text}>{loading ? 'Withdrawing...' : 'Withdraw'}</Text>
     </Pressable>
   );
 }
 
-const withdrawStyles = StyleSheet.create({
+export const withdrawStyles = StyleSheet.create({
   btn: {
     flexDirection: 'row', alignItems: 'center', gap: 4,
     paddingHorizontal: 12, paddingVertical: 6,
     borderRadius: 8, borderWidth: 1, borderColor: colors.error + '40',
     backgroundColor: colors.error + '08',
-    marginHorizontal: 16, marginTop: -4, marginBottom: 12,
+    marginHorizontal: 16, marginTop: -6, marginBottom: 12,
     alignSelf: 'flex-end',
   },
+  btnCompact: {
+    marginHorizontal: 0, marginTop: 12, marginBottom: 0,
+    alignSelf: 'flex-start',
+  },
   btnPressed: { opacity: 0.7 },
+  btnLoading: { opacity: 0.5 },
   text: { fontSize: 12, fontFamily: 'Inter_600SemiBold', color: colors.error },
+  confirmRow: {
+    flexDirection: 'row', alignItems: 'center', gap: 8,
+    marginHorizontal: 16, marginTop: -6, marginBottom: 12,
+    alignSelf: 'flex-end',
+  },
+  confirmRowCompact: {
+    marginHorizontal: 0, marginTop: 12, marginBottom: 0,
+    alignSelf: 'flex-start',
+  },
+  confirmText: { fontSize: 12, fontFamily: 'Inter_400Regular', color: colors.error, flex: 1 },
+  yesBtn: {
+    paddingHorizontal: 12, paddingVertical: 5, borderRadius: 8,
+    backgroundColor: colors.error,
+  },
+  yesBtnText: { fontSize: 12, fontFamily: 'Inter_600SemiBold', color: '#fff' },
+  noBtn: {
+    paddingHorizontal: 12, paddingVertical: 5, borderRadius: 8,
+    backgroundColor: colors.surfaceSecondary, borderWidth: 1, borderColor: colors.border,
+  },
+  noBtnText: { fontSize: 12, fontFamily: 'Inter_600SemiBold', color: colors.textSecondary },
 });
 
 export default function MyReportsScreen() {

@@ -1,4 +1,4 @@
-import React, { useCallback, useState, useMemo } from 'react';
+import React, { useCallback, useState, useMemo, useRef, useEffect } from 'react';
 import { View, Text, StyleSheet, FlatList, Pressable, RefreshControl, Platform, TextInput } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { MaterialCommunityIcons, Ionicons } from '@expo/vector-icons';
@@ -10,7 +10,7 @@ import colors from '@/constants/colors';
 import { useAuth } from '@/lib/auth-context';
 import { getAllReports } from '@/lib/data-store';
 import { Report } from '@/lib/types';
-import { CATEGORIES, IssueCategory } from '@/constants/categories';
+import { CATEGORIES, IssueCategory, getCategoryInfo } from '@/constants/categories';
 import ReportCard from '@/components/ReportCard';
 
 function StatsCard({ icon, label, value, color }: { icon: string; label: string; value: number; color: string }) {
@@ -41,7 +41,9 @@ export default function HomeScreen() {
   const { user, refreshUser } = useAuth();
   const webTopInset = Platform.OS === 'web' ? 67 : 0;
   const [search, setSearch] = useState('');
+  const [debouncedSearch, setDebouncedSearch] = useState('');
   const [activeCategory, setActiveCategory] = useState<IssueCategory | 'all'>('all');
+  const debounceTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   const { data: reports = [], isLoading, refetch } = useQuery({
     queryKey: ['reports'],
@@ -49,22 +51,48 @@ export default function HomeScreen() {
     staleTime: 0,
   });
 
+  const handleSearchChange = useCallback((text: string) => {
+    setSearch(text);
+    if (debounceTimer.current) clearTimeout(debounceTimer.current);
+    debounceTimer.current = setTimeout(() => {
+      setDebouncedSearch(text);
+    }, 300);
+  }, []);
+
+  useEffect(() => {
+    return () => {
+      if (debounceTimer.current) clearTimeout(debounceTimer.current);
+    };
+  }, []);
+
   const filteredReports = useMemo(() => {
     let result = reports;
     if (activeCategory !== 'all') {
       result = result.filter(r => r.category === activeCategory);
     }
-    if (search.trim()) {
-      const q = search.toLowerCase().trim();
-      result = result.filter(r =>
-        r.title.toLowerCase().includes(q) ||
-        r.description.toLowerCase().includes(q) ||
-        r.address.toLowerCase().includes(q) ||
-        r.reporterName.toLowerCase().includes(q)
-      );
+    const q = debouncedSearch.trim().toLowerCase();
+    if (q) {
+      const words = q.split(/\s+/).filter(Boolean);
+      result = result.filter(r => {
+        const haystack = [
+          r.title,
+          r.description,
+          r.address,
+          r.reporterName,
+          getCategoryInfo(r.category).label,
+          r.wardNumber || '',
+        ].join(' ').toLowerCase();
+        return words.every(word => haystack.includes(word));
+      });
+      // Sort: title matches first
+      result = [...result].sort((a, b) => {
+        const aTitle = a.title.toLowerCase().includes(q) ? 1 : 0;
+        const bTitle = b.title.toLowerCase().includes(q) ? 1 : 0;
+        return bTitle - aTitle;
+      });
     }
     return result;
-  }, [reports, search, activeCategory]);
+  }, [reports, debouncedSearch, activeCategory]);
 
   const onRefresh = useCallback(async () => {
     await refreshUser();
@@ -100,23 +128,37 @@ export default function HomeScreen() {
       </View>
 
       <View style={headerStyles.searchSection}>
-        <View style={headerStyles.searchBar}>
-          <Ionicons name="search" size={18} color={colors.textTertiary} />
+        <View style={[headerStyles.searchBar, search.length > 0 && headerStyles.searchBarActive]}>
+          <Ionicons name="search" size={18} color={search.length > 0 ? colors.primary : colors.textTertiary} />
           <TextInput
             style={headerStyles.searchInput}
-            placeholder="Search reports..."
+            placeholder="Search by title, location, category..."
             placeholderTextColor={colors.textTertiary}
             value={search}
-            onChangeText={setSearch}
+            onChangeText={handleSearchChange}
             returnKeyType="search"
-            clearButtonMode="while-editing"
+            clearButtonMode="never"
+            autoCorrect={false}
+            autoCapitalize="none"
           />
           {search.length > 0 && (
-            <Pressable onPress={() => setSearch('')}>
-              <Ionicons name="close-circle" size={18} color={colors.textTertiary} />
+            <Pressable
+              onPress={() => { handleSearchChange(''); setDebouncedSearch(''); }}
+              hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
+            >
+              <Ionicons name="close-circle" size={18} color={colors.textSecondary} />
             </Pressable>
           )}
         </View>
+        {search.length > 0 && (
+          <Text style={headerStyles.searchHint}>
+            {search !== debouncedSearch
+              ? 'Searching...'
+              : filteredReports.length === 0
+                ? 'No results — try different keywords'
+                : `${filteredReports.length} result${filteredReports.length !== 1 ? 's' : ''} for "${debouncedSearch.trim()}"`}
+          </Text>
+        )}
 
         <FlatList
           horizontal
@@ -147,7 +189,7 @@ export default function HomeScreen() {
 
       <View style={headerStyles.sectionHeader}>
         <Text style={headerStyles.sectionTitle}>
-          {activeCategory === 'all' && !search ? 'Recent Reports' : 'Results'}
+          {activeCategory === 'all' && !debouncedSearch ? 'Recent Reports' : 'Results'}
         </Text>
         <Text style={headerStyles.sectionCount}>{filteredReports.length} found</Text>
       </View>
@@ -175,12 +217,16 @@ export default function HomeScreen() {
       );
     }
 
-    if (search || activeCategory !== 'all') {
+    if (debouncedSearch || activeCategory !== 'all') {
       return (
         <View style={emptyStyles.empty}>
           <MaterialCommunityIcons name="magnify" size={48} color={colors.textTertiary} />
           <Text style={emptyStyles.emptyTitle}>No results</Text>
-          <Text style={emptyStyles.emptyText}>Try a different search or category</Text>
+          <Text style={emptyStyles.emptyText}>
+            {debouncedSearch
+              ? `No reports match "${debouncedSearch}" — try fewer or different keywords`
+              : 'No reports in this category yet'}
+          </Text>
         </View>
       );
     }
@@ -264,9 +310,17 @@ const headerStyles = StyleSheet.create({
     paddingHorizontal: 14, paddingVertical: 10,
     borderWidth: 1, borderColor: colors.border,
   },
+  searchBarActive: {
+    borderColor: colors.primary + '60',
+    backgroundColor: colors.primary + '05',
+  },
   searchInput: {
     flex: 1, fontSize: 15, fontFamily: 'Inter_400Regular',
     color: colors.text, paddingVertical: 0,
+  },
+  searchHint: {
+    fontSize: 12, fontFamily: 'Inter_400Regular',
+    color: colors.textSecondary, paddingHorizontal: 4,
   },
   categoryList: { gap: 8, paddingRight: 4 },
   categoryChip: {
