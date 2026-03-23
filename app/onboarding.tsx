@@ -38,6 +38,10 @@ export default function OnboardingScreen() {
       router.replace('/(tabs)');
     } catch (e) {
       console.error(e);
+      Alert.alert(
+        'Could not continue',
+        e instanceof Error ? e.message : 'Please check your connection and try again.',
+      );
     } finally {
       setLoading(false);
     }
@@ -110,11 +114,9 @@ export default function OnboardingScreen() {
               </View>
               <Text style={styles.consentText}>
                 I agree to CivicSankalp's{' '}
-                <Text style={styles.consentLink} onPress={() => Alert.alert(
-                  'Terms & Privacy',
-                  'CivicSankalp collects your name, optional phone number, and GPS location to submit civic issue reports to municipal authorities.\n\nYour data is stored securely in an encrypted cloud database. We do not sell or share your personal information with third parties.\n\nYou may request deletion of your account and all associated data at any time from your Profile settings.\n\nBy using this app you agree to report genuine civic issues only. False or malicious reports may be removed.',
-                  [{ text: 'Close' }]
-                )}>Terms & Privacy Policy</Text>
+                <Text style={styles.consentLink} onPress={() => router.push('/terms')}>Terms</Text>
+                {' '}and{' '}
+                <Text style={styles.consentLink} onPress={() => router.push('/privacy')}>Privacy Policy</Text>
               </Text>
             </Pressable>
 

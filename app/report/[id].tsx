@@ -105,7 +105,7 @@ export default function ReportDetailScreen() {
   const upvoted = localUpvoted ?? (user?.id ? (report?.upvotedBy ?? []).includes(user.id) : false);
 
   const upvoteMutation = useMutation({
-    mutationFn: () => upvoteReport(id, user!.id),
+    mutationFn: () => upvoted ? unvoteReport(id, user!.id) : voteOnReport(id, user!.id),
     onMutate: () => {
       setLocalUpvoted(!upvoted);
       setLocalUpvoteCount(upvoted ? Math.max(0, upvoteCount - 1) : upvoteCount + 1);
@@ -113,7 +113,7 @@ export default function ReportDetailScreen() {
     onSuccess: (data) => {
       setLocalUpvoteCount(data.upvoteCount);
       setLocalUpvoted(data.upvoted);
-      qc.invalidateQueries({ queryKey: ['/api/reports'] });
+      qc.invalidateQueries({ queryKey: ['reports'] });
     },
     onError: () => {
       setLocalUpvoted(null);
