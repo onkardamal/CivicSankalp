@@ -6,7 +6,7 @@ import { useLocalSearchParams, router } from 'expo-router';
 import { useQuery, useQueryClient, useMutation } from '@tanstack/react-query';
 import * as Haptics from 'expo-haptics';
 import colors, { shadows } from '@/constants/colors';
-import { getReportById, getStatusUpdates, upvoteReport, submitCitizenFeedback, getComments, postComment } from '@/lib/data-store';
+import { getReportById, getStatusUpdates, voteOnReport, unvoteReport, submitCitizenFeedback, getComments, postComment } from '@/lib/data-store';
 import { ReportComment } from '@/lib/types';
 import { getCategoryInfo, STATUS_LABELS } from '@/constants/categories';
 import { getApiUrl } from '@/lib/query-client';

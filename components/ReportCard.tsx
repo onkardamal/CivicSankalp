@@ -8,7 +8,7 @@ import colors, { shadows } from '@/constants/colors';
 import { Report } from '@/lib/types';
 import { getCategoryInfo } from '@/constants/categories';
 import { getApiUrl } from '@/lib/query-client';
-import { upvoteReport } from '@/lib/data-store';
+import { voteOnReport, unvoteReport } from '@/lib/data-store';
 import { useAuth } from '@/lib/auth-context';
 import StatusBadge from './StatusBadge';
 import CategoryIcon from './CategoryIcon';
@@ -49,8 +49,8 @@ export default function ReportCard({ report, onPress }: { report: Report; onPres
     userId ? (report.upvotedBy ?? []).includes(userId) : false
   );
 
-  const upvoteMutation = useMutation({
-    mutationFn: () => upvoteReport(report.id, userId!),
+  const voteMutation = useMutation({
+    mutationFn: () => localUpvoted ? unvoteReport(report.id, userId!) : voteOnReport(report.id, userId!),
     onMutate: () => {
       const wasUpvoted = localUpvoted;
       setLocalUpvoted(!wasUpvoted);
@@ -73,7 +73,7 @@ export default function ReportCard({ report, onPress }: { report: Report; onPres
     if (Platform.OS !== 'web') {
       Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
     }
-    upvoteMutation.mutate();
+    voteMutation.mutate();
   };
 
   const handlePress = () => {

@@ -63,6 +63,13 @@ export const reportComments = pgTable("report_comments", {
   createdAt: timestamp("created_at").defaultNow().notNull(),
 });
 
+export const reportVotes = pgTable("report_votes", {
+  id: varchar("id", { length: 100 }).primaryKey().default(sql`gen_random_uuid()`),
+  reportId: varchar("report_id", { length: 100 }).notNull(),
+  citizenId: varchar("citizen_id", { length: 100 }).notNull(),
+  createdAt: timestamp("created_at").defaultNow().notNull(),
+});
+
 export const users = pgTable("users", {
   id: varchar("id")
     .primaryKey()

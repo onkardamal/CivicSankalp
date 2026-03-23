@@ -94,6 +94,26 @@ export async function upvoteReport(reportId: string, userId: string): Promise<{ 
   return res.json();
 }
 
+export async function voteOnReport(reportId: string, userId: string): Promise<{ upvoteCount: number; upvoted: boolean }> {
+  const res = await apiRequest('POST', `/api/reports/${reportId}/vote`, undefined, { 'X-User-Id': userId });
+  return res.json();
+}
+
+export async function unvoteReport(reportId: string, userId: string): Promise<{ upvoteCount: number; upvoted: boolean }> {
+  const res = await apiRequest('DELETE', `/api/reports/${reportId}/vote`, undefined, { 'X-User-Id': userId });
+  return res.json();
+}
+
+export async function getVoteStatus(reportId: string, userId: string): Promise<{ voted: boolean; voteCount: number }> {
+  const url = new URL(`/api/reports/${reportId}/vote-status`, getApiUrl());
+  const res = await fetch(url.toString(), {
+    credentials: 'include',
+    headers: { 'X-User-Id': userId },
+  });
+  if (!res.ok) return { voted: false, voteCount: 0 };
+  return res.json();
+}
+
 export async function submitCitizenFeedback(
   reportId: string,
   userId: string,

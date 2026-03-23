@@ -5,8 +5,8 @@ import rateLimit from "express-rate-limit";
 import { Client as ObjectStorageClient } from "@replit/object-storage";
 import { storage } from "./storage";
 import { db } from "./storage";
-import { reports } from "../shared/schema";
-import { eq } from "drizzle-orm";
+import { reports, reportVotes } from "../shared/schema";
+import { eq, and } from "drizzle-orm";
 
 const BUCKET_ID = process.env.DEFAULT_OBJECT_STORAGE_BUCKET_ID || "";
 
@@ -522,6 +522,93 @@ export async function registerRoutes(app: Express): Promise<Server> {
         upvoteCount: newUpvotedBy.length,
         upvoted: !alreadyUpvoted,
       });
+    } catch (e: any) {
+      res.status(500).json({ error: e.message });
+    }
+  });
+
+  // GET vote status for a report (is citizen voted?)
+  app.get("/api/reports/:id/vote-status", async (req: Request, res: Response) => {
+    try {
+      const userId = req.headers["x-user-id"] as string;
+      if (!userId) return res.json({ voted: false, voteCount: 0 });
+
+      const [vote] = await db
+        .select()
+        .from(reportVotes)
+        .where(and(eq(reportVotes.reportId, req.params.id), eq(reportVotes.citizenId, userId)));
+
+      const report = await storage.getReportById(req.params.id);
+      if (!report) return res.status(404).json({ error: "Report not found" });
+
+      res.json({ voted: !!vote, voteCount: report.upvoteCount });
+    } catch (e: any) {
+      res.status(500).json({ error: e.message });
+    }
+  });
+
+  // POST vote (me too)
+  app.post("/api/reports/:id/vote", async (req: Request, res: Response) => {
+    try {
+      const userId = req.headers["x-user-id"] as string;
+      if (!userId) return res.status(403).json({ error: "X-User-Id header required" });
+
+      const report = await storage.getReportById(req.params.id);
+      if (!report) return res.status(404).json({ error: "Report not found" });
+
+      const [existing] = await db
+        .select()
+        .from(reportVotes)
+        .where(and(eq(reportVotes.reportId, req.params.id), eq(reportVotes.citizenId, userId)));
+
+      if (existing) {
+        return res.json({ upvoteCount: report.upvoteCount, upvoted: true });
+      }
+
+      await db.insert(reportVotes).values({
+        reportId: req.params.id,
+        citizenId: userId,
+      });
+
+      const newCount = (report.upvoteCount ?? 0) + 1;
+      const newUpvotedBy = [...(report.upvotedBy ?? [])];
+      if (!newUpvotedBy.includes(userId)) newUpvotedBy.push(userId);
+
+      await db.update(reports).set({
+        upvoteCount: newCount,
+        upvotedBy: newUpvotedBy,
+        updatedAt: new Date(),
+      } as object).where(eq(reports.id, req.params.id));
+
+      res.json({ upvoteCount: newCount, upvoted: true });
+    } catch (e: any) {
+      res.status(500).json({ error: e.message });
+    }
+  });
+
+  // DELETE vote (withdraw me too)
+  app.delete("/api/reports/:id/vote", async (req: Request, res: Response) => {
+    try {
+      const userId = req.headers["x-user-id"] as string;
+      if (!userId) return res.status(403).json({ error: "X-User-Id header required" });
+
+      const report = await storage.getReportById(req.params.id);
+      if (!report) return res.status(404).json({ error: "Report not found" });
+
+      await db
+        .delete(reportVotes)
+        .where(and(eq(reportVotes.reportId, req.params.id), eq(reportVotes.citizenId, userId)));
+
+      const newUpvotedBy = (report.upvotedBy ?? []).filter((id) => id !== userId);
+      const newCount = Math.max(0, newUpvotedBy.length);
+
+      await db.update(reports).set({
+        upvoteCount: newCount,
+        upvotedBy: newUpvotedBy,
+        updatedAt: new Date(),
+      } as object).where(eq(reports.id, req.params.id));
+
+      res.json({ upvoteCount: newCount, upvoted: false });
     } catch (e: any) {
       res.status(500).json({ error: e.message });
     }
