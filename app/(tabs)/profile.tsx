@@ -192,13 +192,13 @@ export default function ProfileScreen() {
           <SettingItem
             icon="shield-check-outline"
             label="Privacy Policy"
-            onPress={() => router.push('/privacy')}
+            onPress={() => router.push('/privacy' as any)}
           />
           <View style={sectionStyles.separator} />
           <SettingItem
             icon="file-document-outline"
             label="Terms of Service"
-            onPress={() => router.push('/terms')}
+            onPress={() => router.push('/terms' as any)}
           />
           <View style={sectionStyles.separator} />
           <SettingItem

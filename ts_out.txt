@@ -1,0 +1,44 @@
+﻿app/(tabs)/_layout.tsx(15,65): error TS2322: Type '{ sf: { default: "house"; selected: "house.fill"; }; md: string; }' is not assignable to type 'IntrinsicAttributes & IconProps'.
+  Property 'md' does not exist on type '(IntrinsicAttributes & { selectedColor?: ColorValue | undefined; } & NamedIconCombination) | (IntrinsicAttributes & { ...; } & CrossPlatformIconCombination)'.
+app/(tabs)/_layout.tsx(19,77): error TS2322: Type '{ sf: { default: "plus.circle"; selected: "plus.circle.fill"; }; md: string; }' is not assignable to type 'IntrinsicAttributes & IconProps'.
+  Property 'md' does not exist on type '(IntrinsicAttributes & { selectedColor?: ColorValue | undefined; } & NamedIconCombination) | (IntrinsicAttributes & { ...; } & CrossPlatformIconCombination)'.
+app/(tabs)/_layout.tsx(23,71): error TS2322: Type '{ sf: { default: "doc.text"; selected: "doc.text.fill"; }; md: string; }' is not assignable to type 'IntrinsicAttributes & IconProps'.
+  Property 'md' does not exist on type '(IntrinsicAttributes & { selectedColor?: ColorValue | undefined; } & NamedIconCombination) | (IntrinsicAttributes & { ...; } & CrossPlatformIconCombination)'.
+app/(tabs)/_layout.tsx(27,67): error TS2322: Type '{ sf: { default: "trophy"; selected: "trophy.fill"; }; md: string; }' is not assignable to type 'IntrinsicAttributes & IconProps'.
+  Property 'md' does not exist on type '(IntrinsicAttributes & { selectedColor?: ColorValue | undefined; } & NamedIconCombination) | (IntrinsicAttributes & { ...; } & CrossPlatformIconCombination)'.
+app/(tabs)/_layout.tsx(31,67): error TS2322: Type '{ sf: { default: "person"; selected: "person.fill"; }; md: string; }' is not assignable to type 'IntrinsicAttributes & IconProps'.
+  Property 'md' does not exist on type '(IntrinsicAttributes & { selectedColor?: ColorValue | undefined; } & NamedIconCombination) | (IntrinsicAttributes & { ...; } & CrossPlatformIconCombination)'.
+app/(tabs)/profile.tsx(195,40): error TS2345: Argument of type '"/privacy"' is not assignable to parameter of type '"/" | RelativePathString | ExternalPathString | "/onboarding" | `/onboarding?${string}` | `/onboarding#${string}` | "/_sitemap" | `/_sitemap?${string}` | `/_sitemap#${string}` | "/(tabs)" | ... 44 more ... | { ...; }'.
+app/(tabs)/profile.tsx(201,40): error TS2345: Argument of type '"/terms"' is not assignable to parameter of type '"/" | RelativePathString | ExternalPathString | "/onboarding" | `/onboarding?${string}` | `/onboarding#${string}` | "/_sitemap" | `/_sitemap?${string}` | `/_sitemap#${string}` | "/(tabs)" | ... 44 more ... | { ...; }'.
+app/(tabs)/report.tsx(55,30): error TS2339: Property 'EncodingType' does not exist on type 'typeof import("C:/Users/onkyd/OneDrive/Documents/GitHub/CivicSankalp/node_modules/expo-file-system/build/index")'.
+app/(tabs)/report.tsx(310,57): error TS2554: Expected 1-2 arguments, but got 0.
+app/onboarding.tsx(117,77): error TS2345: Argument of type '"/terms"' is not assignable to parameter of type '"/" | RelativePathString | ExternalPathString | "/onboarding" | `/onboarding?${string}` | `/onboarding#${string}` | "/_sitemap" | `/_sitemap?${string}` | `/_sitemap#${string}` | "/(tabs)" | ... 44 more ... | { ...; }'.
+app/onboarding.tsx(119,77): error TS2345: Argument of type '"/privacy"' is not assignable to parameter of type '"/" | RelativePathString | ExternalPathString | "/onboarding" | `/onboarding?${string}` | `/onboarding#${string}` | "/_sitemap" | `/_sitemap?${string}` | `/_sitemap#${string}` | "/(tabs)" | ... 44 more ... | { ...; }'.
+server/replit_integrations/audio/routes.ts(23,27): error TS2345: Argument of type 'string | string[]' is not assignable to parameter of type 'string'.
+  Type 'string[]' is not assignable to type 'string'.
+server/replit_integrations/audio/routes.ts(51,27): error TS2345: Argument of type 'string | string[]' is not assignable to parameter of type 'string'.
+  Type 'string[]' is not assignable to type 'string'.
+server/replit_integrations/audio/routes.ts(65,39): error TS2345: Argument of type 'string | string[]' is not assignable to parameter of type 'string'.
+  Type 'string[]' is not assignable to type 'string'.
+server/replit_integrations/batch/utils.ts(110,30): error TS2339: Property 'AbortError' does not exist on type '<T>(input: (attemptNumber: number) => T | PromiseLike<T>, options?: Options | undefined) => Promise<T>'.
+server/replit_integrations/batch/utils.ts(159,32): error TS2339: Property 'AbortError' does not exist on type '<T>(input: (attemptNumber: number) => T | PromiseLike<T>, options?: Options | undefined) => Promise<T>'.
+server/replit_integrations/chat/routes.ts(25,27): error TS2345: Argument of type 'string | string[]' is not assignable to parameter of type 'string'.
+  Type 'string[]' is not assignable to type 'string'.
+server/replit_integrations/chat/routes.ts(53,27): error TS2345: Argument of type 'string | string[]' is not assignable to parameter of type 'string'.
+  Type 'string[]' is not assignable to type 'string'.
+server/replit_integrations/chat/routes.ts(65,39): error TS2345: Argument of type 'string | string[]' is not assignable to parameter of type 'string'.
+  Type 'string[]' is not assignable to type 'string'.
+server/replit_integrations/chat/storage.ts(1,20): error TS2307: Cannot find module '../../db' or its corresponding type declarations.
+server/replit_integrations/chat/storage.ts(2,10): error TS2305: Module '"@shared/schema"' has no exported member 'conversations'.
+server/replit_integrations/chat/storage.ts(2,25): error TS2305: Module '"@shared/schema"' has no exported member 'messages'.
+server/replit_integrations/image/client.ts(23,18): error TS18048: 'response.data' is possibly 'undefined'.
+server/replit_integrations/image/client.ts(50,23): error TS18048: 'response.data' is possibly 'undefined'.
+server/replit_integrations/image/routes.ts(20,25): error TS18048: 'response.data' is possibly 'undefined'.
+server/routes.ts(247,53): error TS2345: Argument of type 'string | string[]' is not assignable to parameter of type 'string'.
+  Type 'string[]' is not assignable to type 'string'.
+server/routes.ts(250,47): error TS2345: Argument of type 'string | string[]' is not assignable to parameter of type 'string'.
+  Type 'string[]' is not assignable to type 'string'.
+server/routes.ts(254,28): error TS2339: Property 'split' does not exist on type 'string | string[]'.
+  Property 'split' does not exist on type 'string[]'.
+server/storage.ts(3,22): error TS7016: Could not find a declaration file for module 'pg'. 'C:/Users/onkyd/OneDrive/Documents/GitHub/CivicSankalp/node_modules/pg/esm/index.mjs' implicitly has an 'any' type.
+  Try `npm i --save-dev @types/pg` if it exists or add a new declaration (.d.ts) file containing `declare module 'pg';`

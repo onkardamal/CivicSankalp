@@ -12,23 +12,23 @@ function NativeTabLayout() {
   return (
     <NativeTabs>
       <NativeTabs.Trigger name="index">
-        <Icon sf={{ default: "house", selected: "house.fill" }} md="home" />
+        <Icon sf={{ default: "house", selected: "house.fill" }} {...{md: "home"} as any} />
         <Label>Home</Label>
       </NativeTabs.Trigger>
       <NativeTabs.Trigger name="report">
-        <Icon sf={{ default: "plus.circle", selected: "plus.circle.fill" }} md="add_circle" />
+        <Icon sf={{ default: "plus.circle", selected: "plus.circle.fill" }} {...{md: "add_circle"} as any} />
         <Label>Report</Label>
       </NativeTabs.Trigger>
       <NativeTabs.Trigger name="my-reports">
-        <Icon sf={{ default: "doc.text", selected: "doc.text.fill" }} md="description" />
+        <Icon sf={{ default: "doc.text", selected: "doc.text.fill" }} {...{md: "description"} as any} />
         <Label>My Reports</Label>
       </NativeTabs.Trigger>
       <NativeTabs.Trigger name="leaderboard">
-        <Icon sf={{ default: "trophy", selected: "trophy.fill" }} md="emoji_events" />
+        <Icon sf={{ default: "trophy", selected: "trophy.fill" }} {...{md: "emoji_events"} as any} />
         <Label>Leaders</Label>
       </NativeTabs.Trigger>
       <NativeTabs.Trigger name="profile">
-        <Icon sf={{ default: "person", selected: "person.fill" }} md="person" />
+        <Icon sf={{ default: "person", selected: "person.fill" }} {...{md: "person"} as any} />
         <Label>Profile</Label>
       </NativeTabs.Trigger>
     </NativeTabs>

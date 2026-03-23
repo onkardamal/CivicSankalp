@@ -114,9 +114,9 @@ export default function OnboardingScreen() {
               </View>
               <Text style={styles.consentText}>
                 I agree to CivicSankalp's{' '}
-                <Text style={styles.consentLink} onPress={() => router.push('/terms')}>Terms</Text>
+                <Text style={styles.consentLink} onPress={() => router.push('/terms' as any)}>Terms</Text>
                 {' '}and{' '}
-                <Text style={styles.consentLink} onPress={() => router.push('/privacy')}>Privacy Policy</Text>
+                <Text style={styles.consentLink} onPress={() => router.push('/privacy' as any)}>Privacy Policy</Text>
               </Text>
             </Pressable>
 

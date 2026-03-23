@@ -52,7 +52,7 @@ export default function ReportScreen() {
       });
     } else {
       const base64 = await FileSystem.readAsStringAsync(uri, {
-        encoding: FileSystem.EncodingType.Base64,
+        encoding: 'base64',
       });
       const ext = uri.split('.').pop()?.toLowerCase();
       const mimeType = ext === 'png' ? 'image/png' : ext === 'gif' ? 'image/gif' : 'image/jpeg';
@@ -307,7 +307,7 @@ export default function ReportScreen() {
       `Submit "${title.trim()}" as a ${isEmergency ? 'URGENT ' : ''}civic issue report?\n\nOnce submitted, it will be reviewed by municipal authorities. You will earn 5 impact points.`,
       [
         { text: 'Cancel', style: 'cancel' },
-        { text: 'Submit', onPress: () => submitMutation.mutate() },
+        { text: 'Submit', onPress: () => submitMutation.mutate({}) },
       ]
     );
   }

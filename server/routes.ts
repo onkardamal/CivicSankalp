@@ -97,8 +97,8 @@ function requireAdmin(req: Request, res: Response, next: NextFunction) {
 // ─── Citizen Ownership Check ──────────────────────────────────────────────────
 
 function requireCitizenOwnership(req: Request, res: Response, next: NextFunction) {
-  const userId = req.headers["x-user-id"] as string;
-  if (!userId || userId.trim() !== req.params.id) {
+  const userId = String(req.headers["x-user-id"]);
+  if (!userId || userId.trim() !== String(req.params.id)) {
     return res.status(403).json({ error: "You can only modify your own profile" });
   }
   next();
@@ -167,7 +167,7 @@ export async function registerRoutes(app: Express): Promise<Server> {
 
   app.get("/api/citizens/:id", async (req: Request, res: Response) => {
     try {
-      const profile = await storage.getCitizenProfile(req.params.id);
+      const profile = await storage.getCitizenProfile(String(req.params.id));
       if (!profile) return res.status(404).json({ error: "Profile not found" });
       res.json(profile);
     } catch (e: any) {
@@ -202,7 +202,7 @@ export async function registerRoutes(app: Express): Promise<Server> {
       if (updates.fullName) updates.fullName = sanitizeString(updates.fullName, 100);
       if (updates.phone) updates.phone = sanitizeString(updates.phone, 20);
       if (updates.wardNumber) updates.wardNumber = sanitizeString(updates.wardNumber, 50);
-      const profile = await storage.updateCitizenProfile(req.params.id, updates);
+      const profile = await storage.updateCitizenProfile(String(req.params.id), updates);
       res.json(profile);
     } catch (e: any) {
       res.status(500).json({ error: e.message });
@@ -211,7 +211,7 @@ export async function registerRoutes(app: Express): Promise<Server> {
 
   app.delete("/api/citizens/:id", requireCitizenOwnership, async (req: Request, res: Response) => {
     try {
-      await storage.deleteCitizenAccount(req.params.id);
+      await storage.deleteCitizenAccount(String(req.params.id));
       res.json({ success: true });
     } catch (e: any) {
       res.status(500).json({ error: e.message });
@@ -243,7 +243,7 @@ export async function registerRoutes(app: Express): Promise<Server> {
 
   app.get("/api/images/:filename", async (req: Request, res: Response) => {
     try {
-      const { filename } = req.params;
+      const filename = String(req.params.filename);
       if (!/^[a-f0-9-]+\.(jpg|jpeg|png|gif)$/i.test(filename)) {
         return res.status(400).json({ error: "Invalid filename" });
       }
@@ -304,7 +304,7 @@ export async function registerRoutes(app: Express): Promise<Server> {
 
   app.get("/api/reports/:id", async (req: Request, res: Response) => {
     try {
-      const report = await storage.getReportById(req.params.id);
+      const report = await storage.getReportById(String(req.params.id));
       if (!report) return res.status(404).json({ error: "Report not found" });
       res.json(report);
     } catch (e: any) {
@@ -342,7 +342,7 @@ export async function registerRoutes(app: Express): Promise<Server> {
       const recentReports = await storage.findNearbyRecentReports(latitude, longitude, radiusDeg);
       const duplicates = recentReports.filter(r => r.category === category);
 
-      if (duplicates.length > 0 && req.query.ignoreDuplicate !== 'true') {
+      if (duplicates.length > 0 && String(req.query.ignoreDuplicate) !== 'true') {
         return res.status(409).json({ 
           duplicateId: duplicates[0].id, 
           message: "A similar report exists nearby. Consider upvoting it instead." 
@@ -400,10 +400,10 @@ export async function registerRoutes(app: Express): Promise<Server> {
   // Citizen withdraw: delete own pending report within 24h
   app.delete("/api/reports/:id/withdraw", async (req: Request, res: Response) => {
     try {
-      const userId = req.headers["x-user-id"] as string;
+      const userId = String(req.headers["x-user-id"]);
       if (!userId) return res.status(403).json({ error: "X-User-Id header required" });
 
-      const report = await storage.getReportById(req.params.id);
+      const report = await storage.getReportById(String(req.params.id));
       if (!report) return res.status(404).json({ error: "Report not found" });
       if (report.reporterId !== userId) {
         return res.status(403).json({ error: "You can only withdraw your own reports" });
@@ -425,7 +425,7 @@ export async function registerRoutes(app: Express): Promise<Server> {
         });
       }
 
-      await storage.deleteReport(req.params.id);
+      await storage.deleteReport(String(req.params.id));
       res.json({ success: true });
     } catch (e: any) {
       res.status(500).json({ error: e.message });
@@ -435,10 +435,10 @@ export async function registerRoutes(app: Express): Promise<Server> {
   // Community upvote: toggle "me too" for a report
   app.post("/api/reports/:id/upvote", async (req: Request, res: Response) => {
     try {
-      const userId = req.headers["x-user-id"] as string;
+      const userId = String(req.headers["x-user-id"]);
       if (!userId) return res.status(403).json({ error: "X-User-Id header required" });
 
-      const report = await storage.getReportById(req.params.id);
+      const report = await storage.getReportById(String(req.params.id));
       if (!report) return res.status(404).json({ error: "Report not found" });
 
       const currentUpvotedBy: string[] = report.upvotedBy ?? [];
@@ -451,7 +451,7 @@ export async function registerRoutes(app: Express): Promise<Server> {
         upvotedBy: newUpvotedBy,
         upvoteCount: newUpvotedBy.length,
         updatedAt: new Date(),
-      } as object).where(eq(reports.id, req.params.id));
+      } as object).where(eq(reports.id, String(req.params.id)));
 
       res.json({
         upvoteCount: newUpvotedBy.length,
@@ -465,15 +465,15 @@ export async function registerRoutes(app: Express): Promise<Server> {
   // GET vote status for a report (is citizen voted?)
   app.get("/api/reports/:id/vote-status", async (req: Request, res: Response) => {
     try {
-      const userId = req.headers["x-user-id"] as string;
+      const userId = String(req.headers["x-user-id"]);
       if (!userId) return res.json({ voted: false, voteCount: 0 });
 
       const [vote] = await db
         .select()
         .from(reportVotes)
-        .where(and(eq(reportVotes.reportId, req.params.id), eq(reportVotes.citizenId, userId)));
+        .where(and(eq(reportVotes.reportId, String(req.params.id)), eq(reportVotes.citizenId, userId)));
 
-      const report = await storage.getReportById(req.params.id);
+      const report = await storage.getReportById(String(req.params.id));
       if (!report) return res.status(404).json({ error: "Report not found" });
 
       res.json({ voted: !!vote, voteCount: report.upvoteCount });
@@ -485,23 +485,23 @@ export async function registerRoutes(app: Express): Promise<Server> {
   // POST vote (me too)
   app.post("/api/reports/:id/vote", async (req: Request, res: Response) => {
     try {
-      const userId = req.headers["x-user-id"] as string;
+      const userId = String(req.headers["x-user-id"]);
       if (!userId) return res.status(403).json({ error: "X-User-Id header required" });
 
-      const report = await storage.getReportById(req.params.id);
+      const report = await storage.getReportById(String(req.params.id));
       if (!report) return res.status(404).json({ error: "Report not found" });
 
       const [existing] = await db
         .select()
         .from(reportVotes)
-        .where(and(eq(reportVotes.reportId, req.params.id), eq(reportVotes.citizenId, userId)));
+        .where(and(eq(reportVotes.reportId, String(req.params.id)), eq(reportVotes.citizenId, userId)));
 
       if (existing) {
         return res.json({ upvoteCount: report.upvoteCount, upvoted: true });
       }
 
       await db.insert(reportVotes).values({
-        reportId: req.params.id as string,
+        reportId: String(req.params.id) as string,
         citizenId: userId,
       });
 
@@ -513,7 +513,7 @@ export async function registerRoutes(app: Express): Promise<Server> {
         upvoteCount: newCount,
         upvotedBy: newUpvotedBy,
         updatedAt: new Date(),
-      } as object).where(eq(reports.id, req.params.id));
+      } as object).where(eq(reports.id, String(req.params.id)));
 
       res.json({ upvoteCount: newCount, upvoted: true });
     } catch (e: any) {
@@ -524,15 +524,15 @@ export async function registerRoutes(app: Express): Promise<Server> {
   // DELETE vote (withdraw me too)
   app.delete("/api/reports/:id/vote", async (req: Request, res: Response) => {
     try {
-      const userId = req.headers["x-user-id"] as string;
+      const userId = String(req.headers["x-user-id"]);
       if (!userId) return res.status(403).json({ error: "X-User-Id header required" });
 
-      const report = await storage.getReportById(req.params.id);
+      const report = await storage.getReportById(String(req.params.id));
       if (!report) return res.status(404).json({ error: "Report not found" });
 
       await db
         .delete(reportVotes)
-        .where(and(eq(reportVotes.reportId, req.params.id), eq(reportVotes.citizenId, userId)));
+        .where(and(eq(reportVotes.reportId, String(req.params.id)), eq(reportVotes.citizenId, userId)));
 
       const newUpvotedBy = (report.upvotedBy ?? []).filter((id) => id !== userId);
       const newCount = Math.max(0, newUpvotedBy.length);
@@ -541,7 +541,7 @@ export async function registerRoutes(app: Express): Promise<Server> {
         upvoteCount: newCount,
         upvotedBy: newUpvotedBy,
         updatedAt: new Date(),
-      } as object).where(eq(reports.id, req.params.id));
+      } as object).where(eq(reports.id, String(req.params.id)));
 
       res.json({ upvoteCount: newCount, upvoted: false });
     } catch (e: any) {
@@ -552,10 +552,10 @@ export async function registerRoutes(app: Express): Promise<Server> {
   // Citizen feedback on resolved report (confirm/dispute)
   app.post("/api/reports/:id/feedback", async (req: Request, res: Response) => {
     try {
-      const userId = req.headers["x-user-id"] as string;
+      const userId = String(req.headers["x-user-id"]);
       if (!userId) return res.status(403).json({ error: "X-User-Id header required" });
 
-      const report = await storage.getReportById(req.params.id);
+      const report = await storage.getReportById(String(req.params.id));
       if (!report) return res.status(404).json({ error: "Report not found" });
       if (report.reporterId !== userId) {
         return res.status(403).json({ error: "Only the reporter can provide feedback" });
@@ -574,9 +574,9 @@ export async function registerRoutes(app: Express): Promise<Server> {
         citizenFeedbackNote: note?.trim() || null,
         citizenFeedbackAt: new Date(),
         updatedAt: new Date(),
-      }).where(eq(reports.id, req.params.id));
+      }).where(eq(reports.id, String(req.params.id)));
 
-      const updated = await storage.getReportById(req.params.id);
+      const updated = await storage.getReportById(String(req.params.id));
       res.json(updated);
     } catch (e: any) {
       res.status(500).json({ error: e.message });
@@ -586,10 +586,10 @@ export async function registerRoutes(app: Express): Promise<Server> {
   // Reopen a resolved report
   app.post("/api/reports/:id/reopen", async (req: Request, res: Response) => {
     try {
-      const userId = req.headers["x-user-id"] as string;
+      const userId = String(req.headers["x-user-id"]);
       if (!userId) return res.status(403).json({ error: "X-User-Id header required" });
 
-      const report = await storage.getReportById(req.params.id);
+      const report = await storage.getReportById(String(req.params.id));
       if (!report) return res.status(404).json({ error: "Report not found" });
       if (report.reporterId !== userId) {
         return res.status(403).json({ error: "Only the reporter can reopen this report" });
@@ -606,11 +606,11 @@ export async function registerRoutes(app: Express): Promise<Server> {
         citizenFeedbackNote: note?.trim() || null,
         citizenFeedbackAt: new Date(),
         updatedAt: new Date(),
-      }).where(eq(reports.id, req.params.id));
+      }).where(eq(reports.id, String(req.params.id)));
 
       await storage.createStatusUpdate({
         id: randomUUID(),
-        reportId: req.params.id,
+        reportId: String(req.params.id),
         oldStatus: "resolved",
         newStatus: "in_progress",
         note: note || "Citizen reopened the report: Issue persists.",
@@ -618,7 +618,7 @@ export async function registerRoutes(app: Express): Promise<Server> {
         isAdminUpdate: false,
       });
 
-      const updated = await storage.getReportById(req.params.id);
+      const updated = await storage.getReportById(String(req.params.id));
       res.json(updated);
     } catch (e: any) {
       res.status(500).json({ error: e.message });
@@ -628,10 +628,10 @@ export async function registerRoutes(app: Express): Promise<Server> {
   // Confirm a resolved report
   app.post("/api/reports/:id/confirm-resolved", async (req: Request, res: Response) => {
     try {
-      const userId = req.headers["x-user-id"] as string;
+      const userId = String(req.headers["x-user-id"]);
       if (!userId) return res.status(403).json({ error: "X-User-Id header required" });
 
-      const report = await storage.getReportById(req.params.id);
+      const report = await storage.getReportById(String(req.params.id));
       if (!report) return res.status(404).json({ error: "Report not found" });
       if (report.reporterId !== userId) {
         return res.status(403).json({ error: "Only the reporter can confirm this report" });
@@ -647,11 +647,11 @@ export async function registerRoutes(app: Express): Promise<Server> {
         citizenFeedbackNote: note?.trim() || null,
         citizenFeedbackAt: new Date(),
         updatedAt: new Date(),
-      }).where(eq(reports.id, req.params.id));
+      }).where(eq(reports.id, String(req.params.id)));
 
       await storage.createStatusUpdate({
         id: randomUUID(),
-        reportId: req.params.id,
+        reportId: String(req.params.id),
         oldStatus: "resolved",
         newStatus: "resolved",
         note: note || "Citizen confirmed the issue is resolved.",
@@ -659,7 +659,7 @@ export async function registerRoutes(app: Express): Promise<Server> {
         isAdminUpdate: false,
       });
 
-      const updated = await storage.getReportById(req.params.id);
+      const updated = await storage.getReportById(String(req.params.id));
       res.json(updated);
     } catch (e: any) {
       res.status(500).json({ error: e.message });
@@ -674,7 +674,7 @@ export async function registerRoutes(app: Express): Promise<Server> {
       const comments = await db
         .select()
         .from(reportComments)
-        .where(eq(reportComments.reportId, req.params.id))
+        .where(eq(reportComments.reportId, String(req.params.id)))
         .orderBy(asc(reportComments.createdAt));
       res.json(comments);
     } catch (e: any) {
@@ -685,10 +685,10 @@ export async function registerRoutes(app: Express): Promise<Server> {
   // Post a comment on a report
   app.post("/api/reports/:id/comments", async (req: Request, res: Response) => {
     try {
-      const userId = req.headers["x-user-id"] as string;
+      const userId = String(req.headers["x-user-id"]);
       if (!userId) return res.status(403).json({ error: "X-User-Id header required" });
 
-      const report = await storage.getReportById(req.params.id);
+      const report = await storage.getReportById(String(req.params.id));
       if (!report) return res.status(404).json({ error: "Report not found" });
 
       const { body } = req.body as { body?: string };
@@ -700,7 +700,7 @@ export async function registerRoutes(app: Express): Promise<Server> {
 
       const { reportComments } = await import("../shared/schema");
       const [comment] = await db.insert(reportComments).values({
-        reportId: req.params.id as string,
+        reportId: String(req.params.id) as string,
         authorId: userId,
         authorName,
         body: body.trim(),
@@ -715,7 +715,7 @@ export async function registerRoutes(app: Express): Promise<Server> {
   // Admin delete report
   app.delete("/api/reports/:id", requireAdmin, async (req: Request, res: Response) => {
     try {
-      await storage.deleteReport(req.params.id);
+      await storage.deleteReport(String(req.params.id));
       res.json({ success: true });
     } catch (e: any) {
       res.status(500).json({ error: e.message });
@@ -726,7 +726,7 @@ export async function registerRoutes(app: Express): Promise<Server> {
 
   app.get("/api/reports/:id/updates", async (req: Request, res: Response) => {
     try {
-      const updates = await storage.getStatusUpdates(req.params.id);
+      const updates = await storage.getStatusUpdates(String(req.params.id));
       res.json(updates);
     } catch (e: any) {
       res.status(500).json({ error: e.message });
@@ -743,15 +743,15 @@ export async function registerRoutes(app: Express): Promise<Server> {
         return res.status(400).json({ error: "Invalid status" });
       }
 
-      const report = await storage.getReportById(req.params.id);
+      const report = await storage.getReportById(String(req.params.id));
       if (!report) return res.status(404).json({ error: "Report not found" });
 
       const resolvedAt = status === "resolved" ? new Date() : undefined;
-      const updated = await storage.updateReportStatus(req.params.id, status, resolvedAt);
+      const updated = await storage.updateReportStatus(String(req.params.id), status, resolvedAt);
 
       await storage.createStatusUpdate({
         id: randomUUID(),
-        reportId: req.params.id,
+        reportId: String(req.params.id),
         oldStatus: report.status,
         newStatus: status,
         note: sanitizeString(note || `Status updated to ${status}`, 1000),
