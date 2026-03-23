@@ -120,10 +120,16 @@ export default function ReportScreen() {
     setImageUris(prev => prev.filter((_, i) => i !== index));
   };
 
+  const [titleTouched, setTitleTouched] = useState(false);
+  const [descTouched, setDescTouched] = useState(false);
+
+  const TITLE_MIN = 5;
+  const DESC_MIN = 15;
+
   const submitMutation = useMutation({
     mutationFn: async () => {
-      if (!title.trim() || title.trim().length < 10) throw new Error('Title must be at least 10 characters');
-      if (!description.trim() || description.trim().length < 30) throw new Error('Description must be at least 30 characters');
+      if (!title.trim() || title.trim().length < TITLE_MIN) throw new Error(`Title must be at least ${TITLE_MIN} characters`);
+      if (!description.trim() || description.trim().length < DESC_MIN) throw new Error(`Description must be at least ${DESC_MIN} characters`);
       if (!category) throw new Error('Please select a category');
       if (!location) throw new Error('Location is required');
       if (!userId) throw new Error('Please complete your profile first');
@@ -165,7 +171,21 @@ export default function ReportScreen() {
     },
   });
 
-  const canSubmit = title.trim().length >= 10 && description.trim().length >= 30 && category && location;
+  const isFormComplete = title.trim().length >= TITLE_MIN && description.trim().length >= DESC_MIN && category && location;
+
+  function validateAndSubmit() {
+    const missing: string[] = [];
+    if (!category) missing.push('Select a category');
+    if (!title.trim() || title.trim().length < TITLE_MIN) missing.push(`Title needs at least ${TITLE_MIN} characters`);
+    if (!description.trim() || description.trim().length < DESC_MIN) missing.push(`Description needs at least ${DESC_MIN} characters`);
+    if (!location) missing.push('Location is required');
+    if (!userId) missing.push('Please complete your profile first');
+    if (missing.length > 0) {
+      Alert.alert('Almost there', missing.join('\n'));
+      return;
+    }
+    submitMutation.mutate();
+  }
 
   return (
     <KeyboardAvoidingView
@@ -198,29 +218,41 @@ export default function ReportScreen() {
           <Text style={styles.sectionLabel}>Title</Text>
           <TextInput
             style={styles.input}
-            placeholder="Brief title of the issue (min 10 chars)"
+            placeholder="Brief title of the issue"
             placeholderTextColor={colors.textTertiary}
             value={title}
             onChangeText={setTitle}
+            onBlur={() => setTitleTouched(true)}
             maxLength={100}
           />
-          <Text style={styles.charCount}>{title.length}/100</Text>
+          <View style={styles.fieldFooter}>
+            {titleTouched && title.trim().length > 0 && title.trim().length < TITLE_MIN ? (
+              <Text style={styles.fieldHint}>{TITLE_MIN - title.trim().length} more characters needed</Text>
+            ) : <Text style={styles.charCount} />}
+            <Text style={styles.charCount}>{title.length}/100</Text>
+          </View>
         </View>
 
         <View style={styles.section}>
           <Text style={styles.sectionLabel}>Description</Text>
           <TextInput
             style={[styles.input, styles.textArea]}
-            placeholder="Describe the issue in detail (min 30 chars)"
+            placeholder="Describe the issue in detail"
             placeholderTextColor={colors.textTertiary}
             value={description}
             onChangeText={setDescription}
+            onBlur={() => setDescTouched(true)}
             multiline
             numberOfLines={4}
             maxLength={1000}
             textAlignVertical="top"
           />
-          <Text style={styles.charCount}>{description.length}/1000</Text>
+          <View style={styles.fieldFooter}>
+            {descTouched && description.trim().length > 0 && description.trim().length < DESC_MIN ? (
+              <Text style={styles.fieldHint}>{DESC_MIN - description.trim().length} more characters needed</Text>
+            ) : <Text style={styles.charCount} />}
+            <Text style={styles.charCount}>{description.length}/1000</Text>
+          </View>
         </View>
 
         <View style={styles.section}>
@@ -285,11 +317,11 @@ export default function ReportScreen() {
           accessibilityRole="button"
           style={({ pressed }) => [
             styles.submitButton,
-            !canSubmit && styles.submitDisabled,
-            pressed && canSubmit && styles.submitPressed,
+            !isFormComplete && styles.submitDisabled,
+            pressed && styles.submitPressed,
           ]}
-          onPress={() => submitMutation.mutate()}
-          disabled={!canSubmit || submitMutation.isPending}
+          onPress={validateAndSubmit}
+          disabled={submitMutation.isPending}
         >
           {submitMutation.isPending ? (
             <ActivityIndicator color="#fff" />
@@ -378,6 +410,17 @@ const styles = StyleSheet.create({
     color: colors.textTertiary,
     textAlign: 'right',
     marginTop: 4,
+  },
+  fieldFooter: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'center',
+    marginTop: 4,
+  },
+  fieldHint: {
+    fontSize: 11,
+    fontFamily: 'Inter_400Regular',
+    color: colors.error,
   },
   imageSection: {
     flexDirection: 'row',
