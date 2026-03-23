@@ -67,6 +67,45 @@ Respond ONLY with valid JSON in this exact format:
   }
 }
 
+async function validateImageWithAI(imageBase64: string, mimeType = "image/jpeg"): Promise<{ valid: boolean; reason: string }> {
+  try {
+    const OpenAI = (await import("openai")).default;
+    const client = new OpenAI({
+      baseURL: process.env.AI_INTEGRATIONS_OPENAI_BASE_URL,
+      apiKey: process.env.AI_INTEGRATIONS_OPENAI_API_KEY,
+    });
+    const response = await client.chat.completions.create({
+      model: "gpt-4o-mini",
+      max_tokens: 150,
+      messages: [
+        {
+          role: "system",
+          content: `You are an image validator for CivicSankalp, a civic issue reporting app for Indian cities.
+Your job is to decide if an image is relevant to a civic issue report.
+VALID images show: roads/potholes/damage, garbage/waste/litter, broken infrastructure (streetlights, drains, pipes, footpaths), waterlogging/flooding, construction hazards, public property damage, or anything that looks like a civic problem in a city.
+INVALID images show: food/drinks, people's faces/selfies, animals, interiors of homes, nature scenery unrelated to civic issues, or anything clearly unrelated to civic infrastructure.
+Respond ONLY with JSON: {"valid": true/false, "reason": "one short sentence"}`
+        },
+        {
+          role: "user",
+          content: [
+            {
+              type: "image_url",
+              image_url: { url: `data:${mimeType};base64,${imageBase64}`, detail: "low" },
+            },
+            { type: "text", text: "Is this image relevant to a civic issue report?" },
+          ],
+        },
+      ],
+    });
+    const content = response.choices[0]?.message?.content?.trim() || "";
+    const parsed = JSON.parse(content);
+    return { valid: !!parsed.valid, reason: parsed.reason || "Image validation failed" };
+  } catch {
+    return { valid: true, reason: "Could not validate" }; // fail open so network errors don't block submissions
+  }
+}
+
 export async function registerRoutes(app: Express): Promise<Server> {
   // ─── Citizen Profile ───────────────────────────────────────────────────────
 
@@ -97,6 +136,19 @@ export async function registerRoutes(app: Express): Promise<Server> {
       delete updates.id;
       const profile = await storage.updateCitizenProfile(req.params.id, updates);
       res.json(profile);
+    } catch (e: any) {
+      res.status(500).json({ error: e.message });
+    }
+  });
+
+  // ─── Image Validation ──────────────────────────────────────────────────────
+
+  app.post("/api/validate-image", async (req, res) => {
+    try {
+      const { imageBase64, mimeType } = req.body;
+      if (!imageBase64) return res.status(400).json({ error: "imageBase64 required" });
+      const result = await validateImageWithAI(imageBase64, mimeType || "image/jpeg");
+      res.json(result);
     } catch (e: any) {
       res.status(500).json({ error: e.message });
     }

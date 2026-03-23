@@ -4,6 +4,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { MaterialCommunityIcons, Ionicons } from '@expo/vector-icons';
 import { Image } from 'expo-image';
 import * as ImagePicker from 'expo-image-picker';
+import * as FileSystem from 'expo-file-system';
 import * as Location from 'expo-location';
 import * as Haptics from 'expo-haptics';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
@@ -12,6 +13,7 @@ import colors from '@/constants/colors';
 import { IssueCategory } from '@/constants/categories';
 import { createReport } from '@/lib/data-store';
 import { useAuth } from '@/lib/auth-context';
+import { getApiUrl } from '@/lib/query-client';
 import CategoryPicker from '@/components/CategoryPicker';
 
 export default function ReportScreen() {
@@ -28,6 +30,74 @@ export default function ReportScreen() {
   const [address, setAddress] = useState('');
   const [loadingLocation, setLoadingLocation] = useState(false);
   const [locationError, setLocationError] = useState('');
+  const [validatingImage, setValidatingImage] = useState(false);
+  const [titleTouched, setTitleTouched] = useState(false);
+  const [descTouched, setDescTouched] = useState(false);
+
+  async function uriToBase64(uri: string): Promise<{ base64: string; mimeType: string }> {
+    if (Platform.OS === 'web') {
+      const response = await fetch(uri);
+      const blob = await response.blob();
+      const mimeType = blob.type || 'image/jpeg';
+      return new Promise((resolve, reject) => {
+        const reader = new FileReader();
+        reader.onloadend = () => {
+          const result = reader.result as string;
+          const base64 = result.split(',')[1];
+          resolve({ base64, mimeType });
+        };
+        reader.onerror = reject;
+        reader.readAsDataURL(blob);
+      });
+    } else {
+      const base64 = await FileSystem.readAsStringAsync(uri, {
+        encoding: FileSystem.EncodingType.Base64,
+      });
+      const ext = uri.split('.').pop()?.toLowerCase();
+      const mimeType = ext === 'png' ? 'image/png' : ext === 'gif' ? 'image/gif' : 'image/jpeg';
+      return { base64, mimeType };
+    }
+  }
+
+  async function validateAndAddImages(uris: string[]) {
+    setValidatingImage(true);
+    const validUris: string[] = [];
+    let rejectedCount = 0;
+    let rejectedReason = '';
+
+    for (const uri of uris) {
+      try {
+        const { base64, mimeType } = await uriToBase64(uri);
+        const apiUrl = new URL('/api/validate-image', getApiUrl());
+        const res = await fetch(apiUrl.toString(), {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ imageBase64: base64, mimeType }),
+        });
+        const result = await res.json();
+        if (result.valid) {
+          validUris.push(uri);
+        } else {
+          rejectedCount++;
+          rejectedReason = result.reason || 'Image does not show a civic issue.';
+        }
+      } catch {
+        validUris.push(uri);
+      }
+    }
+
+    setValidatingImage(false);
+
+    if (validUris.length > 0) {
+      setImageUris(prev => [...prev, ...validUris].slice(0, 5));
+    }
+    if (rejectedCount > 0) {
+      Alert.alert(
+        'Image Not Relevant',
+        `${rejectedReason}\n\nPlease upload photos that show the actual civic issue (e.g. pothole, garbage, broken infrastructure).`,
+      );
+    }
+  }
 
   useEffect(() => {
     captureLocation();
@@ -98,7 +168,7 @@ export default function ReportScreen() {
     });
 
     if (!result.canceled) {
-      setImageUris(prev => [...prev, ...result.assets.map(a => a.uri)].slice(0, 5));
+      await validateAndAddImages(result.assets.map(a => a.uri));
     }
   }
 
@@ -112,16 +182,13 @@ export default function ReportScreen() {
     const result = await ImagePicker.launchCameraAsync({ quality: 0.7 });
 
     if (!result.canceled) {
-      setImageUris(prev => [...prev, result.assets[0].uri].slice(0, 5));
+      await validateAndAddImages([result.assets[0].uri]);
     }
   }
 
   const removeImage = (index: number) => {
     setImageUris(prev => prev.filter((_, i) => i !== index));
   };
-
-  const [titleTouched, setTitleTouched] = useState(false);
-  const [descTouched, setDescTouched] = useState(false);
 
   const TITLE_MIN = 5;
   const DESC_MIN = 15;
@@ -266,7 +333,12 @@ export default function ReportScreen() {
                 </Pressable>
               </View>
             ))}
-            {imageUris.length < 5 && (
+            {validatingImage ? (
+              <View style={styles.imageValidating}>
+                <ActivityIndicator color={colors.primary} size="small" />
+                <Text style={styles.imageValidatingText}>Checking image...</Text>
+              </View>
+            ) : imageUris.length < 5 ? (
               <View style={styles.imageActions}>
                 <Pressable style={styles.imageButton} onPress={takePhoto}>
                   <MaterialCommunityIcons name="camera" size={24} color={colors.primary} />
@@ -277,7 +349,7 @@ export default function ReportScreen() {
                   <Text style={styles.imageButtonText}>Gallery</Text>
                 </Pressable>
               </View>
-            )}
+            ) : null}
           </View>
         </View>
 
@@ -461,6 +533,23 @@ const styles = StyleSheet.create({
     fontSize: 10,
     fontFamily: 'Inter_400Regular',
     color: colors.primaryLight,
+  },
+  imageValidating: {
+    width: 80,
+    height: 80,
+    borderRadius: 12,
+    borderWidth: 1.5,
+    borderColor: colors.border,
+    alignItems: 'center',
+    justifyContent: 'center',
+    backgroundColor: colors.surface,
+    gap: 6,
+  },
+  imageValidatingText: {
+    fontSize: 9,
+    fontFamily: 'Inter_400Regular',
+    color: colors.textTertiary,
+    textAlign: 'center',
   },
   locationCard: {
     backgroundColor: colors.surface,
