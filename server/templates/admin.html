@@ -1,0 +1,560 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>CivicSankalp Admin</title>
+  <style>
+    *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+    :root {
+      --primary: #1B3A6B;
+      --primary-light: #2D5FA6;
+      --accent: #0EA5A0;
+      --accent-dark: #0A7A76;
+      --bg: #F4F6FA;
+      --surface: #FFFFFF;
+      --border: #E2E8F0;
+      --text: #1A2332;
+      --text-secondary: #64748B;
+      --pending: #F59E0B;
+      --verified: #3B82F6;
+      --in-progress: #8B5CF6;
+      --resolved: #10B981;
+      --rejected: #EF4444;
+      --shadow: 0 1px 3px rgba(0,0,0,0.08), 0 1px 2px rgba(0,0,0,0.04);
+      --shadow-md: 0 4px 6px -1px rgba(0,0,0,0.07), 0 2px 4px -1px rgba(0,0,0,0.04);
+    }
+    body { font-family: 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif; background: var(--bg); color: var(--text); min-height: 100vh; }
+    
+    /* Sidebar */
+    .layout { display: flex; min-height: 100vh; }
+    .sidebar {
+      width: 240px; background: var(--primary); color: #fff; display: flex; flex-direction: column;
+      position: fixed; top: 0; left: 0; bottom: 0; z-index: 100;
+    }
+    .sidebar-brand {
+      padding: 24px 20px 20px; border-bottom: 1px solid rgba(255,255,255,0.1);
+    }
+    .sidebar-brand h1 { font-size: 18px; font-weight: 700; letter-spacing: -0.3px; }
+    .sidebar-brand p { font-size: 11px; color: rgba(255,255,255,0.5); margin-top: 4px; }
+    .nav { padding: 12px 0; flex: 1; }
+    .nav-item {
+      display: flex; align-items: center; gap: 10px; padding: 10px 20px;
+      color: rgba(255,255,255,0.65); cursor: pointer; border-left: 3px solid transparent;
+      transition: all 0.15s; font-size: 14px; border: none; background: none; width: 100%; text-align: left;
+    }
+    .nav-item:hover { color: #fff; background: rgba(255,255,255,0.07); }
+    .nav-item.active { color: #fff; background: rgba(255,255,255,0.12); border-left: 3px solid var(--accent); }
+    .nav-item svg { flex-shrink: 0; }
+    .sidebar-footer { padding: 16px 20px; border-top: 1px solid rgba(255,255,255,0.1); font-size: 12px; color: rgba(255,255,255,0.4); }
+    
+    /* Main */
+    .main { margin-left: 240px; flex: 1; display: flex; flex-direction: column; }
+    .topbar {
+      background: var(--surface); border-bottom: 1px solid var(--border); padding: 16px 28px;
+      display: flex; align-items: center; justify-content: space-between; position: sticky; top: 0; z-index: 50;
+      box-shadow: var(--shadow);
+    }
+    .topbar h2 { font-size: 20px; font-weight: 600; }
+    .topbar-right { display: flex; align-items: center; gap: 12px; }
+    .refresh-btn {
+      display: flex; align-items: center; gap: 6px; padding: 8px 14px; border-radius: 8px;
+      background: var(--primary); color: #fff; border: none; cursor: pointer; font-size: 13px; font-weight: 500;
+      transition: opacity 0.15s;
+    }
+    .refresh-btn:hover { opacity: 0.85; }
+    .status-dot { width: 8px; height: 8px; border-radius: 50%; background: var(--resolved); }
+    .live-text { font-size: 12px; color: var(--text-secondary); }
+    
+    .content { padding: 24px 28px; }
+    
+    /* Stats Grid */
+    .stats-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(160px, 1fr)); gap: 16px; margin-bottom: 28px; }
+    .stat-card {
+      background: var(--surface); border-radius: 12px; padding: 18px; box-shadow: var(--shadow);
+      border: 1px solid var(--border);
+    }
+    .stat-card .label { font-size: 12px; color: var(--text-secondary); margin-bottom: 8px; font-weight: 500; text-transform: uppercase; letter-spacing: 0.5px; }
+    .stat-card .value { font-size: 28px; font-weight: 700; line-height: 1; }
+    .stat-card .indicator { width: 4px; height: 28px; border-radius: 2px; display: inline-block; margin-right: 10px; vertical-align: middle; }
+    
+    /* Filters */
+    .filters-row { display: flex; align-items: center; gap: 10px; margin-bottom: 18px; flex-wrap: wrap; }
+    .filter-chip {
+      padding: 6px 14px; border-radius: 20px; font-size: 13px; cursor: pointer;
+      border: 1.5px solid var(--border); background: var(--surface); color: var(--text-secondary);
+      transition: all 0.15s; font-weight: 500;
+    }
+    .filter-chip:hover { border-color: var(--primary-light); color: var(--primary-light); }
+    .filter-chip.active { background: var(--primary); border-color: var(--primary); color: #fff; }
+    .search-input {
+      flex: 1; min-width: 200px; padding: 8px 14px; border-radius: 8px;
+      border: 1.5px solid var(--border); font-size: 14px; outline: none; transition: border 0.15s;
+    }
+    .search-input:focus { border-color: var(--primary-light); }
+    
+    /* Table */
+    .table-wrap { background: var(--surface); border-radius: 14px; box-shadow: var(--shadow); border: 1px solid var(--border); overflow: hidden; }
+    .table-header { padding: 16px 20px; border-bottom: 1px solid var(--border); display: flex; align-items: center; justify-content: space-between; }
+    .table-header h3 { font-size: 15px; font-weight: 600; }
+    .count-badge { background: var(--bg); border-radius: 20px; padding: 2px 10px; font-size: 12px; color: var(--text-secondary); font-weight: 600; }
+    table { width: 100%; border-collapse: collapse; }
+    thead th { background: #F8FAFC; padding: 11px 16px; text-align: left; font-size: 12px; color: var(--text-secondary); font-weight: 600; text-transform: uppercase; letter-spacing: 0.5px; border-bottom: 1px solid var(--border); }
+    tbody tr { border-bottom: 1px solid var(--border); transition: background 0.1s; cursor: pointer; }
+    tbody tr:last-child { border-bottom: none; }
+    tbody tr:hover { background: #F8FAFC; }
+    td { padding: 12px 16px; font-size: 14px; vertical-align: middle; }
+    .report-title { font-weight: 500; max-width: 260px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    .ai-summary { font-size: 12px; color: var(--text-secondary); margin-top: 2px; max-width: 260px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    .category-badge { display: inline-flex; align-items: center; gap: 5px; padding: 3px 10px; border-radius: 12px; font-size: 12px; font-weight: 500; background: rgba(27,58,107,0.08); color: var(--primary); }
+    .priority-bar { display: flex; align-items: center; gap: 8px; }
+    .priority-num { font-weight: 600; font-size: 13px; width: 16px; }
+    .priority-track { flex: 1; height: 5px; background: var(--border); border-radius: 3px; max-width: 60px; }
+    .priority-fill { height: 5px; border-radius: 3px; }
+    .reporter { display: flex; align-items: center; gap: 8px; }
+    .reporter-avatar { width: 28px; height: 28px; border-radius: 50%; background: var(--primary); color: #fff; display: flex; align-items: center; justify-content: center; font-size: 11px; font-weight: 700; flex-shrink: 0; }
+    .reporter-name { font-size: 13px; font-weight: 500; }
+    .date-cell { font-size: 12px; color: var(--text-secondary); }
+    
+    /* Status Badge */
+    .status-badge { display: inline-flex; align-items: center; gap: 5px; padding: 4px 10px; border-radius: 20px; font-size: 12px; font-weight: 600; }
+    .status-pending { background: rgba(245,158,11,0.12); color: #B45309; }
+    .status-verified { background: rgba(59,130,246,0.12); color: #1D4ED8; }
+    .status-in_progress { background: rgba(139,92,246,0.12); color: #7C3AED; }
+    .status-resolved { background: rgba(16,185,129,0.12); color: #065F46; }
+    .status-rejected { background: rgba(239,68,68,0.12); color: #B91C1C; }
+    
+    /* AI tag */
+    .ai-tags { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 4px; }
+    .ai-tag { padding: 2px 7px; border-radius: 8px; background: rgba(14,165,160,0.1); color: var(--accent-dark); font-size: 11px; font-weight: 500; }
+    
+    /* Modal */
+    .modal-overlay { position: fixed; inset: 0; background: rgba(0,0,0,0.45); z-index: 200; display: flex; align-items: center; justify-content: center; padding: 20px; opacity: 0; pointer-events: none; transition: opacity 0.2s; }
+    .modal-overlay.open { opacity: 1; pointer-events: auto; }
+    .modal { background: var(--surface); border-radius: 16px; width: 100%; max-width: 580px; box-shadow: 0 20px 40px rgba(0,0,0,0.15); max-height: 90vh; overflow-y: auto; transform: translateY(12px); transition: transform 0.2s; }
+    .modal-overlay.open .modal { transform: translateY(0); }
+    .modal-header { padding: 20px 24px 16px; border-bottom: 1px solid var(--border); display: flex; align-items: center; justify-content: space-between; position: sticky; top: 0; background: var(--surface); }
+    .modal-title { font-size: 16px; font-weight: 600; }
+    .modal-close { width: 30px; height: 30px; border-radius: 50%; display: flex; align-items: center; justify-content: center; background: var(--bg); border: none; cursor: pointer; font-size: 18px; color: var(--text-secondary); transition: background 0.15s; }
+    .modal-close:hover { background: var(--border); }
+    .modal-body { padding: 20px 24px; }
+    .modal-section { margin-bottom: 20px; }
+    .modal-section label { display: block; font-size: 12px; font-weight: 600; color: var(--text-secondary); text-transform: uppercase; letter-spacing: 0.5px; margin-bottom: 8px; }
+    .modal-section p { font-size: 14px; line-height: 1.6; color: var(--text); }
+    .modal-section .mono { font-family: monospace; font-size: 12px; background: var(--bg); padding: 3px 7px; border-radius: 4px; }
+    .ai-panel { background: rgba(14,165,160,0.07); border: 1px solid rgba(14,165,160,0.2); border-radius: 10px; padding: 14px; margin-bottom: 16px; }
+    .ai-panel-header { display: flex; align-items: center; gap: 6px; font-size: 12px; font-weight: 600; color: var(--accent-dark); margin-bottom: 8px; text-transform: uppercase; letter-spacing: 0.5px; }
+    .ai-panel p { font-size: 13px; color: var(--text); line-height: 1.5; }
+    .priority-reason { font-size: 12px; color: var(--text-secondary); margin-top: 6px; }
+    select.status-select {
+      width: 100%; padding: 10px 14px; border-radius: 8px; border: 1.5px solid var(--border);
+      font-size: 14px; outline: none; cursor: pointer; background: var(--surface); transition: border 0.15s;
+    }
+    select.status-select:focus { border-color: var(--primary-light); }
+    textarea.note-input {
+      width: 100%; padding: 10px 14px; border-radius: 8px; border: 1.5px solid var(--border);
+      font-size: 14px; outline: none; resize: vertical; min-height: 80px; font-family: inherit; transition: border 0.15s;
+    }
+    textarea.note-input:focus { border-color: var(--primary-light); }
+    .update-btn {
+      width: 100%; padding: 12px; border-radius: 10px; background: var(--primary); color: #fff;
+      border: none; font-size: 15px; font-weight: 600; cursor: pointer; transition: opacity 0.15s; margin-top: 4px;
+    }
+    .update-btn:hover { opacity: 0.87; }
+    .update-btn:disabled { opacity: 0.5; cursor: not-allowed; }
+    
+    /* Timeline */
+    .timeline { position: relative; padding-left: 20px; }
+    .timeline::before { content: ''; position: absolute; left: 5px; top: 4px; bottom: 4px; width: 2px; background: var(--border); border-radius: 1px; }
+    .timeline-item { position: relative; padding-bottom: 16px; }
+    .timeline-item:last-child { padding-bottom: 0; }
+    .timeline-dot { position: absolute; left: -19px; top: 4px; width: 10px; height: 10px; border-radius: 50%; border: 2px solid var(--surface); }
+    .timeline-content { }
+    .timeline-header { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 4px; }
+    .timeline-status { font-size: 12px; font-weight: 600; }
+    .timeline-date { font-size: 11px; color: var(--text-secondary); }
+    .timeline-note { font-size: 13px; color: var(--text-secondary); line-height: 1.5; }
+    .timeline-author { font-size: 11px; color: var(--accent); font-weight: 500; margin-top: 2px; }
+    
+    /* Loading */
+    .loading-row td { text-align: center; padding: 40px; color: var(--text-secondary); }
+    .spinner { width: 24px; height: 24px; border: 3px solid var(--border); border-top-color: var(--primary); border-radius: 50%; animation: spin 0.7s linear infinite; display: inline-block; }
+    @keyframes spin { to { transform: rotate(360deg); } }
+    
+    /* Toast */
+    .toast { position: fixed; bottom: 24px; right: 24px; background: var(--text); color: #fff; padding: 12px 20px; border-radius: 10px; font-size: 14px; font-weight: 500; z-index: 300; transform: translateY(100px); opacity: 0; transition: all 0.3s; }
+    .toast.show { transform: translateY(0); opacity: 1; }
+    .toast.success { background: var(--resolved); }
+    .toast.error { background: var(--rejected); }
+    
+    /* Empty */
+    .empty-state { text-align: center; padding: 48px 20px; color: var(--text-secondary); }
+    .empty-state svg { margin-bottom: 12px; opacity: 0.4; }
+    .empty-state p { font-size: 14px; }
+    
+    @media (max-width: 900px) {
+      .sidebar { width: 56px; }
+      .sidebar-brand p, .sidebar-brand h1, .nav-item span { display: none; }
+      .main { margin-left: 56px; }
+    }
+  </style>
+</head>
+<body>
+<div class="layout">
+  <!-- Sidebar -->
+  <aside class="sidebar">
+    <div class="sidebar-brand">
+      <h1>CivicSankalp</h1>
+      <p>Admin Dashboard</p>
+    </div>
+    <nav class="nav">
+      <button class="nav-item active" onclick="showSection('reports')">
+        <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/><line x1="16" y1="13" x2="8" y2="13"/><line x1="16" y1="17" x2="8" y2="17"/><polyline points="10 9 9 9 8 9"/></svg>
+        <span>Reports</span>
+      </button>
+    </nav>
+    <div class="sidebar-footer">v2.0 Cloud</div>
+  </aside>
+
+  <!-- Main -->
+  <main class="main">
+    <div class="topbar">
+      <h2 id="page-title">Issue Reports</h2>
+      <div class="topbar-right">
+        <div class="status-dot"></div>
+        <span class="live-text">Live Database</span>
+        <button class="refresh-btn" onclick="loadData()">
+          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><polyline points="23 4 23 10 17 10"/><polyline points="1 20 1 14 7 14"/><path d="M3.51 9a9 9 0 0 1 14.85-3.36L23 10M1 14l4.64 4.36A9 9 0 0 0 20.49 15"/></svg>
+          Refresh
+        </button>
+      </div>
+    </div>
+
+    <div class="content" id="reports-section">
+      <!-- Stats -->
+      <div class="stats-grid" id="stats-grid">
+        <div class="stat-card"><div class="label">Total Reports</div><div class="value" id="stat-total">—</div></div>
+        <div class="stat-card"><div class="label">Pending</div><div class="value" style="color:var(--pending)" id="stat-pending">—</div></div>
+        <div class="stat-card"><div class="label">Verified</div><div class="value" style="color:var(--verified)" id="stat-verified">—</div></div>
+        <div class="stat-card"><div class="label">In Progress</div><div class="value" style="color:var(--in-progress)" id="stat-inprogress">—</div></div>
+        <div class="stat-card"><div class="label">Resolved</div><div class="value" style="color:var(--resolved)" id="stat-resolved">—</div></div>
+        <div class="stat-card"><div class="label">Rejected</div><div class="value" style="color:var(--rejected)" id="stat-rejected">—</div></div>
+      </div>
+
+      <!-- Filters -->
+      <div class="filters-row">
+        <input class="search-input" id="search-input" placeholder="Search by title, reporter, address..." oninput="renderTable()" />
+        <button class="filter-chip active" data-filter="all" onclick="setFilter('all', this)">All</button>
+        <button class="filter-chip" data-filter="pending" onclick="setFilter('pending', this)">Pending</button>
+        <button class="filter-chip" data-filter="verified" onclick="setFilter('verified', this)">Verified</button>
+        <button class="filter-chip" data-filter="in_progress" onclick="setFilter('in_progress', this)">In Progress</button>
+        <button class="filter-chip" data-filter="resolved" onclick="setFilter('resolved', this)">Resolved</button>
+        <button class="filter-chip" data-filter="rejected" onclick="setFilter('rejected', this)">Rejected</button>
+      </div>
+
+      <!-- Table -->
+      <div class="table-wrap">
+        <div class="table-header">
+          <h3>Reports</h3>
+          <span class="count-badge" id="table-count">0 reports</span>
+        </div>
+        <table>
+          <thead>
+            <tr>
+              <th>Issue</th>
+              <th>Category</th>
+              <th>Status</th>
+              <th>Priority</th>
+              <th>Reporter</th>
+              <th>Location</th>
+              <th>Date</th>
+            </tr>
+          </thead>
+          <tbody id="reports-tbody">
+            <tr class="loading-row"><td colspan="7"><div class="spinner"></div></td></tr>
+          </tbody>
+        </table>
+      </div>
+    </div>
+  </main>
+</div>
+
+<!-- Report Detail Modal -->
+<div class="modal-overlay" id="modal-overlay" onclick="closeModal(event)">
+  <div class="modal" id="modal">
+    <div class="modal-header">
+      <span class="modal-title" id="modal-title">Report Details</span>
+      <button class="modal-close" onclick="closeModalDirect()">&#x2715;</button>
+    </div>
+    <div class="modal-body" id="modal-body"></div>
+  </div>
+</div>
+
+<!-- Toast -->
+<div class="toast" id="toast"></div>
+
+<script>
+  const API = window.location.origin;
+  let allReports = [];
+  let currentFilter = 'all';
+  let currentReport = null;
+
+  const STATUS_LABELS = {
+    pending: 'Pending', verified: 'Verified', in_progress: 'In Progress',
+    resolved: 'Resolved', rejected: 'Rejected'
+  };
+
+  const CATEGORY_LABELS = {
+    road: 'Roads', waste: 'Waste', water: 'Water', electricity: 'Electricity',
+    drainage: 'Drainage', public_safety: 'Safety', other: 'Other'
+  };
+
+  const STATUS_COLORS = {
+    pending: '#B45309', verified: '#1D4ED8', in_progress: '#7C3AED',
+    resolved: '#065F46', rejected: '#B91C1C'
+  };
+
+  async function loadData() {
+    try {
+      const [reportsRes, statsRes] = await Promise.all([
+        fetch(`${API}/api/reports`),
+        fetch(`${API}/api/stats`)
+      ]);
+      allReports = await reportsRes.json();
+      const stats = await statsRes.json();
+      
+      document.getElementById('stat-total').textContent = stats.total || 0;
+      document.getElementById('stat-pending').textContent = stats.pending || 0;
+      document.getElementById('stat-verified').textContent = stats.verified || 0;
+      document.getElementById('stat-inprogress').textContent = stats.in_progress || 0;
+      document.getElementById('stat-resolved').textContent = stats.resolved || 0;
+      document.getElementById('stat-rejected').textContent = stats.rejected || 0;
+      
+      renderTable();
+    } catch(e) {
+      console.error(e);
+      document.getElementById('reports-tbody').innerHTML = '<tr class="loading-row"><td colspan="7" style="color:var(--rejected)">Failed to load. Check server connection.</td></tr>';
+    }
+  }
+
+  function setFilter(filter, el) {
+    currentFilter = filter;
+    document.querySelectorAll('.filter-chip').forEach(c => c.classList.remove('active'));
+    el.classList.add('active');
+    renderTable();
+  }
+
+  function getFilteredReports() {
+    const search = document.getElementById('search-input').value.toLowerCase();
+    return allReports.filter(r => {
+      const matchFilter = currentFilter === 'all' || r.status === currentFilter;
+      const matchSearch = !search || 
+        r.title.toLowerCase().includes(search) ||
+        r.reporterName.toLowerCase().includes(search) ||
+        (r.address || '').toLowerCase().includes(search) ||
+        (r.aiSummary || '').toLowerCase().includes(search);
+      return matchFilter && matchSearch;
+    });
+  }
+
+  function renderTable() {
+    const filtered = getFilteredReports();
+    document.getElementById('table-count').textContent = `${filtered.length} report${filtered.length !== 1 ? 's' : ''}`;
+    
+    if (!filtered.length) {
+      document.getElementById('reports-tbody').innerHTML = `
+        <tr><td colspan="7">
+          <div class="empty-state">
+            <svg width="40" height="40" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/></svg>
+            <p>No reports found</p>
+          </div>
+        </td></tr>`;
+      return;
+    }
+    
+    const rows = filtered.map(r => {
+      const priorityColor = r.priority >= 8 ? '#EF4444' : r.priority >= 6 ? '#F59E0B' : '#10B981';
+      const initials = r.reporterName.split(' ').map(n => n[0]).join('').toUpperCase().slice(0, 2);
+      const dateStr = new Date(r.createdAt).toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: 'numeric' });
+      const aiTags = (r.aiTags || []).slice(0, 2).map(t => `<span class="ai-tag">${t}</span>`).join('');
+      
+      return `
+        <tr onclick="openReport('${r.id}')">
+          <td>
+            <div class="report-title">${escHtml(r.title)}</div>
+            ${r.aiSummary ? `<div class="ai-summary">${escHtml(r.aiSummary)}</div>` : ''}
+            ${aiTags ? `<div class="ai-tags">${aiTags}</div>` : ''}
+          </td>
+          <td><span class="category-badge">${CATEGORY_LABELS[r.category] || r.category}</span></td>
+          <td><span class="status-badge status-${r.status}">${STATUS_LABELS[r.status] || r.status}</span></td>
+          <td>
+            <div class="priority-bar">
+              <span class="priority-num" style="color:${priorityColor}">${r.priority}</span>
+              <div class="priority-track">
+                <div class="priority-fill" style="width:${r.priority*10}%; background:${priorityColor}"></div>
+              </div>
+            </div>
+          </td>
+          <td>
+            <div class="reporter">
+              <div class="reporter-avatar">${initials}</div>
+              <div class="reporter-name">${escHtml(r.reporterName)}</div>
+            </div>
+          </td>
+          <td class="date-cell" style="max-width:160px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis">${escHtml(r.address || '—')}</td>
+          <td class="date-cell">${dateStr}</td>
+        </tr>`;
+    }).join('');
+    
+    document.getElementById('reports-tbody').innerHTML = rows;
+  }
+
+  async function openReport(id) {
+    currentReport = allReports.find(r => r.id === id);
+    if (!currentReport) return;
+    
+    const r = currentReport;
+    const [updatesRes] = await Promise.all([fetch(`${API}/api/reports/${id}/updates`)]);
+    const updates = await updatesRes.json();
+    
+    document.getElementById('modal-title').textContent = r.title;
+    
+    const timelineHtml = updates.length ? updates.slice().reverse().map(u => {
+      const color = STATUS_COLORS[u.newStatus] || '#64748B';
+      return `
+        <div class="timeline-item">
+          <div class="timeline-dot" style="background:${color}"></div>
+          <div class="timeline-content">
+            <div class="timeline-header">
+              <span class="timeline-status" style="color:${color}">${STATUS_LABELS[u.newStatus] || u.newStatus}</span>
+              <span class="timeline-date">${new Date(u.createdAt).toLocaleString('en-IN', { day:'numeric', month:'short', hour:'2-digit', minute:'2-digit' })}</span>
+            </div>
+            <div class="timeline-note">${escHtml(u.note)}</div>
+            <div class="timeline-author">${escHtml(u.authorName)}</div>
+          </div>
+        </div>`;
+    }).join('') : '<p style="color:var(--text-secondary); font-size:13px">No status updates yet.</p>';
+    
+    const aiHtml = r.aiSummary ? `
+      <div class="ai-panel">
+        <div class="ai-panel-header">
+          <svg width="14" height="14" viewBox="0 0 24 24" fill="currentColor"><path d="M12 2a10 10 0 1 0 10 10A10 10 0 0 0 12 2zm1 15h-2v-2h2zm0-4h-2V7h2z"/></svg>
+          AI Analysis
+        </div>
+        <p>${escHtml(r.aiSummary)}</p>
+        ${r.aiPriorityReason ? `<p class="priority-reason">${escHtml(r.aiPriorityReason)}</p>` : ''}
+        ${(r.aiTags || []).length ? `<div class="ai-tags" style="margin-top:8px">${r.aiTags.map(t => `<span class="ai-tag">${escHtml(t)}</span>`).join('')}</div>` : ''}
+      </div>` : '';
+    
+    document.getElementById('modal-body').innerHTML = `
+      ${aiHtml}
+      <div class="modal-section">
+        <label>Description</label>
+        <p>${escHtml(r.description)}</p>
+      </div>
+      <div style="display:grid; grid-template-columns:1fr 1fr; gap:14px; margin-bottom:18px">
+        <div class="modal-section" style="margin:0">
+          <label>Category</label>
+          <p><span class="category-badge">${CATEGORY_LABELS[r.category] || r.category}</span></p>
+        </div>
+        <div class="modal-section" style="margin:0">
+          <label>Priority</label>
+          <p style="font-weight:600; font-size:20px">${r.priority}/10</p>
+        </div>
+        <div class="modal-section" style="margin:0">
+          <label>Reporter</label>
+          <p>${escHtml(r.reporterName)}</p>
+        </div>
+        <div class="modal-section" style="margin:0">
+          <label>Reported On</label>
+          <p>${new Date(r.createdAt).toLocaleDateString('en-IN', { day:'numeric', month:'long', year:'numeric' })}</p>
+        </div>
+      </div>
+      <div class="modal-section">
+        <label>Location</label>
+        <p>${escHtml(r.address)}</p>
+        <p class="mono" style="margin-top:4px">${r.latitude.toFixed(6)}, ${r.longitude.toFixed(6)}</p>
+      </div>
+      <div class="modal-section">
+        <label>Status History</label>
+        <div class="timeline">${timelineHtml}</div>
+      </div>
+      <div style="border-top:1px solid var(--border); padding-top:18px; margin-top:4px">
+        <div class="modal-section">
+          <label>Update Status</label>
+          <select class="status-select" id="new-status-select">
+            ${['pending','verified','in_progress','resolved','rejected'].map(s => 
+              `<option value="${s}" ${s === r.status ? 'selected' : ''}>${STATUS_LABELS[s]}</option>`
+            ).join('')}
+          </select>
+        </div>
+        <div class="modal-section">
+          <label>Admin Note</label>
+          <textarea class="note-input" id="admin-note" placeholder="Add a note about this status change..."></textarea>
+        </div>
+        <button class="update-btn" onclick="updateStatus()">Update Status</button>
+      </div>`;
+    
+    document.getElementById('modal-overlay').classList.add('open');
+  }
+
+  async function updateStatus() {
+    if (!currentReport) return;
+    const newStatus = document.getElementById('new-status-select').value;
+    const note = document.getElementById('admin-note').value.trim();
+    
+    const btn = document.querySelector('.update-btn');
+    btn.disabled = true;
+    btn.textContent = 'Updating...';
+    
+    try {
+      const res = await fetch(`${API}/api/reports/${currentReport.id}/status`, {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ status: newStatus, note, authorName: 'Municipal Admin' })
+      });
+      
+      if (!res.ok) throw new Error('Update failed');
+      
+      showToast('Status updated successfully', 'success');
+      closeModalDirect();
+      loadData();
+    } catch(e) {
+      showToast('Failed to update status', 'error');
+    } finally {
+      btn.disabled = false;
+      btn.textContent = 'Update Status';
+    }
+  }
+
+  function closeModal(e) {
+    if (e.target === document.getElementById('modal-overlay')) closeModalDirect();
+  }
+  function closeModalDirect() {
+    document.getElementById('modal-overlay').classList.remove('open');
+    currentReport = null;
+  }
+
+  function showSection(name) {
+    document.querySelectorAll('.nav-item').forEach(n => n.classList.remove('active'));
+    event.currentTarget.classList.add('active');
+  }
+
+  function showToast(msg, type = '') {
+    const t = document.getElementById('toast');
+    t.textContent = msg;
+    t.className = `toast ${type}`;
+    t.classList.add('show');
+    setTimeout(() => t.classList.remove('show'), 3000);
+  }
+
+  function escHtml(str) {
+    return String(str || '').replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;');
+  }
+
+  // Auto-refresh every 30 seconds
+  loadData();
+  setInterval(loadData, 30000);
+</script>
+</body>
+</html>

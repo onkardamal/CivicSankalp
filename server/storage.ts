@@ -1,38 +1,195 @@
-import { type User, type InsertUser } from "@shared/schema";
-import { randomUUID } from "crypto";
+import { drizzle } from "drizzle-orm/node-postgres";
+import { eq, desc, sql } from "drizzle-orm";
+import { Pool } from "pg";
+import {
+  citizenProfiles,
+  reports,
+  statusUpdates,
+  users,
+  type CitizenProfile,
+  type Report,
+  type StatusUpdate,
+  type User,
+  type InsertUser,
+} from "@shared/schema";
 
-// modify the interface with any CRUD methods
-// you might need
+const pool = new Pool({ connectionString: process.env.DATABASE_URL });
+export const db = drizzle(pool);
 
 export interface IStorage {
+  // Citizen Profiles
+  getCitizenProfile(id: string): Promise<CitizenProfile | undefined>;
+  upsertCitizenProfile(profile: { id: string; fullName: string; phone: string }): Promise<CitizenProfile>;
+  updateCitizenProfile(id: string, updates: Partial<CitizenProfile>): Promise<CitizenProfile>;
+
+  // Reports
+  getAllReports(): Promise<Report[]>;
+  getMyReports(reporterId: string): Promise<Report[]>;
+  getReportById(id: string): Promise<Report | undefined>;
+  createReport(data: {
+    id: string;
+    title: string;
+    description: string;
+    category: string;
+    priority: number;
+    latitude: number;
+    longitude: number;
+    address: string;
+    imageUris: string[];
+    reporterId: string;
+    reporterName: string;
+  }): Promise<Report>;
+  updateReportStatus(id: string, status: string, resolvedAt?: Date): Promise<Report | undefined>;
+  updateReportAI(id: string, aiSummary: string, aiTags: string[], aiPriorityReason: string, priority: number): Promise<void>;
+  deleteReport(id: string): Promise<void>;
+
+  // Status Updates
+  getStatusUpdates(reportId: string): Promise<StatusUpdate[]>;
+  createStatusUpdate(data: {
+    id: string;
+    reportId: string;
+    oldStatus: string | null;
+    newStatus: string;
+    note: string;
+    authorName: string;
+    isAdminUpdate: boolean;
+  }): Promise<StatusUpdate>;
+
+  // Leaderboard
+  getLeaderboard(): Promise<CitizenProfile[]>;
+
+  // Users (legacy)
   getUser(id: string): Promise<User | undefined>;
   getUserByUsername(username: string): Promise<User | undefined>;
   createUser(user: InsertUser): Promise<User>;
 }
 
-export class MemStorage implements IStorage {
-  private users: Map<string, User>;
+export class DrizzleStorage implements IStorage {
+  async getCitizenProfile(id: string): Promise<CitizenProfile | undefined> {
+    const [profile] = await db.select().from(citizenProfiles).where(eq(citizenProfiles.id, id));
+    return profile;
+  }
 
-  constructor() {
-    this.users = new Map();
+  async upsertCitizenProfile(data: { id: string; fullName: string; phone: string }): Promise<CitizenProfile> {
+    const existing = await this.getCitizenProfile(data.id);
+    if (existing) {
+      const [updated] = await db
+        .update(citizenProfiles)
+        .set({ fullName: data.fullName, phone: data.phone, updatedAt: new Date() })
+        .where(eq(citizenProfiles.id, data.id))
+        .returning();
+      return updated;
+    }
+    const [created] = await db
+      .insert(citizenProfiles)
+      .values({ id: data.id, fullName: data.fullName, phone: data.phone })
+      .returning();
+    return created;
+  }
+
+  async updateCitizenProfile(id: string, updates: Partial<CitizenProfile>): Promise<CitizenProfile> {
+    const [updated] = await db
+      .update(citizenProfiles)
+      .set({ ...updates, updatedAt: new Date() })
+      .where(eq(citizenProfiles.id, id))
+      .returning();
+    return updated;
+  }
+
+  async getAllReports(): Promise<Report[]> {
+    return db.select().from(reports).orderBy(desc(reports.createdAt));
+  }
+
+  async getMyReports(reporterId: string): Promise<Report[]> {
+    return db.select().from(reports).where(eq(reports.reporterId, reporterId)).orderBy(desc(reports.createdAt));
+  }
+
+  async getReportById(id: string): Promise<Report | undefined> {
+    const [report] = await db.select().from(reports).where(eq(reports.id, id));
+    return report;
+  }
+
+  async createReport(data: {
+    id: string;
+    title: string;
+    description: string;
+    category: string;
+    priority: number;
+    latitude: number;
+    longitude: number;
+    address: string;
+    imageUris: string[];
+    reporterId: string;
+    reporterName: string;
+  }): Promise<Report> {
+    const [report] = await db.insert(reports).values(data).returning();
+    return report;
+  }
+
+  async updateReportStatus(id: string, status: string, resolvedAt?: Date): Promise<Report | undefined> {
+    const [updated] = await db
+      .update(reports)
+      .set({ status, updatedAt: new Date(), ...(resolvedAt ? { resolvedAt } : {}) })
+      .where(eq(reports.id, id))
+      .returning();
+    return updated;
+  }
+
+  async updateReportAI(id: string, aiSummary: string, aiTags: string[], aiPriorityReason: string, priority: number): Promise<void> {
+    await db
+      .update(reports)
+      .set({ aiSummary, aiTags, aiPriorityReason, priority, updatedAt: new Date() })
+      .where(eq(reports.id, id));
+  }
+
+  async deleteReport(id: string): Promise<void> {
+    await db.delete(reports).where(eq(reports.id, id));
+  }
+
+  async getStatusUpdates(reportId: string): Promise<StatusUpdate[]> {
+    return db
+      .select()
+      .from(statusUpdates)
+      .where(eq(statusUpdates.reportId, reportId))
+      .orderBy(statusUpdates.createdAt);
+  }
+
+  async createStatusUpdate(data: {
+    id: string;
+    reportId: string;
+    oldStatus: string | null;
+    newStatus: string;
+    note: string;
+    authorName: string;
+    isAdminUpdate: boolean;
+  }): Promise<StatusUpdate> {
+    const [update] = await db.insert(statusUpdates).values(data).returning();
+    return update;
+  }
+
+  async getLeaderboard(): Promise<CitizenProfile[]> {
+    return db
+      .select()
+      .from(citizenProfiles)
+      .where(sql`${citizenProfiles.impactPoints} > 0`)
+      .orderBy(desc(citizenProfiles.impactPoints))
+      .limit(50);
   }
 
   async getUser(id: string): Promise<User | undefined> {
-    return this.users.get(id);
+    const [user] = await db.select().from(users).where(eq(users.id, id));
+    return user;
   }
 
   async getUserByUsername(username: string): Promise<User | undefined> {
-    return Array.from(this.users.values()).find(
-      (user) => user.username === username,
-    );
+    const [user] = await db.select().from(users).where(eq(users.username, username));
+    return user;
   }
 
   async createUser(insertUser: InsertUser): Promise<User> {
-    const id = randomUUID();
-    const user: User = { ...insertUser, id };
-    this.users.set(id, user);
+    const [user] = await db.insert(users).values(insertUser).returning();
     return user;
   }
 }
 
-export const storage = new MemStorage();
+export const storage = new DrizzleStorage();

@@ -1,62 +1,81 @@
-# CivicSankalp - Civic Issue Reporting Platform
+# CivicSankalp
 
-## Overview
-CivicSankalp is a mobile app for Indian citizens to report civic issues (potholes, waste, water, electricity, drainage, safety). Built with Expo Router + React Native. Users earn impact points for reporting and resolving issues. Features a leaderboard to gamify civic participation.
+A fully-functional civic issue reporting platform for Indian citizens. Citizens can report infrastructure and community problems, track their status, earn impact points, and view community leaderboards. Admins can manage all reports through a web dashboard.
 
-## Tech Stack
-- **Frontend**: Expo SDK 54, Expo Router (file-based routing), React Native
-- **State**: AsyncStorage for local persistence, React Query for data fetching, React Context for auth
-- **UI**: Custom components, @expo/vector-icons (Ionicons, MaterialCommunityIcons), expo-linear-gradient
-- **Fonts**: @expo-google-fonts/inter (Inter_400Regular, Inter_600SemiBold, Inter_700Bold)
-- **Backend**: Express on port 5000 (serves landing page + API)
-- **Frontend Dev Server**: Expo on port 8081
+## Architecture
 
-## App Structure
-```
-app/
-  _layout.tsx          # Root layout with providers (Auth, Query, Fonts)
-  onboarding.tsx       # First-time user setup (name + phone)
-  (tabs)/
-    _layout.tsx        # Tab bar with liquid glass support
-    index.tsx          # Home dashboard (stats, reports feed, FAB)
-    report.tsx         # New report form (category, title, desc, photos, location)
-    my-reports.tsx     # User's reports with status filters
-    leaderboard.tsx    # Civic heroes ranking with podium
-    profile.tsx        # User profile, edit, settings
-  report/
-    [id].tsx           # Report detail with status timeline
-
-components/
-  CategoryIcon.tsx     # Category icon with background
-  CategoryPicker.tsx   # Grid of category options
-  LeaderboardItem.tsx  # Ranked user entry
-  ReportCard.tsx       # Report card for feeds
-  StatusBadge.tsx      # Color-coded status pill
-  StatusTimeline.tsx   # Vertical timeline of status updates
-
-lib/
-  auth-context.tsx     # Auth provider + useAuth hook
-  data-store.ts        # AsyncStorage CRUD operations + sample data
-  types.ts             # TypeScript interfaces
-  query-client.ts      # React Query config
-
-constants/
-  colors.ts            # Theme colors (primary navy, accent emerald)
-  categories.ts        # Issue categories + status labels
-```
+- **Frontend**: Expo (React Native) with Expo Router, deployed as a mobile + web app
+- **Backend**: Express.js (TypeScript) API server on port 5000
+- **Database**: PostgreSQL via Drizzle ORM (Replit built-in PostgreSQL)
+- **AI**: OpenAI integration for smart issue analysis and priority scoring (background processing)
 
 ## Key Features
-- **Onboarding**: Name + phone entry, redirects to tabs
-- **Home Dashboard**: Gradient header, stats cards, reports feed, FAB for new report
-- **Report Submission**: Category picker, title/description with validation, camera/gallery, GPS location (defaults to Bengaluru on web)
-- **My Reports**: Filtered by status (pending/verified/in_progress/resolved/rejected)
-- **Report Detail**: Full info, image gallery, location, status timeline
-- **Leaderboard**: Top 3 podium with medals, full ranking list, points explanation
-- **Profile**: Edit name/phone, stats display, settings
-- **Impact Points**: +5 reporting, +10 verified, +25 resolved, -5 rejected
 
-## Design
-- Colors: Primary navy (#1e3a5f), Accent emerald (#10b981)
-- Liquid glass tab bar on iOS 26+, blur tab bar on older iOS, solid on Android/Web
-- Custom Inter font family throughout
-- Status-colored badges, category-colored icons
+### Citizen App (Expo)
+- Onboarding flow with name + phone (stored to cloud DB)
+- Home feed showing all community reports from the database
+- Report submission with GPS location, category picker, photo upload, and AI analysis
+- My Reports tab with status filters
+- Leaderboard showing top civic contributors
+- Profile management
+
+### Admin Panel (`/admin`)
+- Live dashboard with real-time statistics
+- Full reports table with search and status filters
+- Click any report to see details including AI analysis
+- Update report status with admin notes
+- Points automatically awarded to reporters on verification/resolution
+
+### AI Integration
+- Background AI analysis on every new report submission
+- Auto-generates summary, priority score (1-10), and relevant tags
+- Priority reason explanation shown in report detail view
+
+## API Endpoints
+
+| Method | Path | Description |
+|--------|------|-------------|
+| GET | /api/reports | All reports (sorted by date) |
+| POST | /api/reports | Submit new report |
+| GET | /api/reports/mine | Reports by citizen ID |
+| GET | /api/reports/:id | Single report |
+| DELETE | /api/reports/:id | Delete report |
+| GET | /api/reports/:id/updates | Status timeline |
+| PATCH | /api/reports/:id/status | Update status (admin) |
+| GET | /api/citizens/:id | Get citizen profile |
+| POST | /api/citizens | Create/update profile |
+| PATCH | /api/citizens/:id | Update profile |
+| GET | /api/leaderboard | Top citizens by points |
+| GET | /api/stats | Aggregate stats for admin |
+
+## Database Schema
+
+- `citizen_profiles` - User profiles (id, full_name, phone, impact_points, total_reports, resolved_reports)
+- `reports` - Issue reports (title, description, category, status, priority, lat/lon, ai_summary, ai_tags, etc.)
+- `status_updates` - History of status changes (report_id, old_status, new_status, note, author_name)
+
+## Impact Points System
+
+- +5 points when report is submitted
+- +10 points when report is verified
+- +25 points when report is resolved
+
+## Development
+
+```bash
+# Start backend (port 5000)
+npm run server:dev
+
+# Start frontend (port 8081)
+npm run expo:dev
+```
+
+## Tech Stack
+
+- Expo SDK 54 / Expo Router 6
+- React Query for server state
+- Drizzle ORM + PostgreSQL
+- Express.js + TypeScript
+- OpenAI API (for AI analysis)
+- Inter font, Navy/Emerald color scheme
+- NativeTabs (iOS 26+ liquid glass)

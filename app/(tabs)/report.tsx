@@ -17,7 +17,7 @@ import CategoryPicker from '@/components/CategoryPicker';
 export default function ReportScreen() {
   const insets = useSafeAreaInsets();
   const queryClient = useQueryClient();
-  const { refreshUser } = useAuth();
+  const { user, userId, refreshUser } = useAuth();
   const webTopInset = Platform.OS === 'web' ? 67 : 0;
 
   const [title, setTitle] = useState('');
@@ -109,9 +109,7 @@ export default function ReportScreen() {
       return;
     }
 
-    const result = await ImagePicker.launchCameraAsync({
-      quality: 0.7,
-    });
+    const result = await ImagePicker.launchCameraAsync({ quality: 0.7 });
 
     if (!result.canceled) {
       setImageUris(prev => [...prev, result.assets[0].uri].slice(0, 5));
@@ -128,6 +126,7 @@ export default function ReportScreen() {
       if (!description.trim() || description.trim().length < 30) throw new Error('Description must be at least 30 characters');
       if (!category) throw new Error('Please select a category');
       if (!location) throw new Error('Location is required');
+      if (!userId) throw new Error('Please complete your profile first');
 
       return createReport({
         title: title.trim(),
@@ -137,9 +136,10 @@ export default function ReportScreen() {
         longitude: location.longitude,
         address: address || 'Unknown location',
         imageUris,
+        reporterId: userId,
       });
     },
-    onSuccess: async () => {
+    onSuccess: async (data) => {
       if (Platform.OS !== 'web') {
         Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
       }
@@ -151,10 +151,14 @@ export default function ReportScreen() {
       setDescription('');
       setCategory(null);
       setImageUris([]);
-      Alert.alert('Report Submitted', 'Your civic issue report has been submitted successfully. You earned 5 impact points!', [
-        { text: 'View Reports', onPress: () => router.push('/(tabs)/my-reports') },
-        { text: 'OK' },
-      ]);
+      Alert.alert(
+        'Report Submitted',
+        'Your civic issue report has been submitted. AI is analyzing it for priority scoring. You earned 5 impact points!',
+        [
+          { text: 'View Reports', onPress: () => router.push('/(tabs)/my-reports') },
+          { text: 'OK' },
+        ]
+      );
     },
     onError: (err: Error) => {
       Alert.alert('Error', err.message);
@@ -178,6 +182,11 @@ export default function ReportScreen() {
         <View style={[styles.headerSection, { paddingTop: (insets.top || webTopInset) + 8 }]}>
           <Text style={styles.headerTitle}>Report Issue</Text>
           <Text style={styles.headerSubtitle}>Help improve your community</Text>
+        </View>
+
+        <View style={styles.aiNotice}>
+          <MaterialCommunityIcons name="robot-outline" size={16} color={colors.accent} />
+          <Text style={styles.aiNoticeText}>AI will analyze your report for smart priority scoring</Text>
         </View>
 
         <View style={styles.section}>
@@ -308,7 +317,7 @@ const styles = StyleSheet.create({
     paddingHorizontal: 16,
   },
   headerSection: {
-    marginBottom: 20,
+    marginBottom: 16,
     paddingHorizontal: 4,
   },
   headerTitle: {
@@ -321,6 +330,23 @@ const styles = StyleSheet.create({
     fontFamily: 'Inter_400Regular',
     color: colors.textSecondary,
     marginTop: 4,
+  },
+  aiNotice: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+    backgroundColor: colors.accent + '12',
+    borderRadius: 10,
+    padding: 10,
+    marginBottom: 20,
+    borderWidth: 1,
+    borderColor: colors.accent + '30',
+  },
+  aiNoticeText: {
+    fontSize: 13,
+    fontFamily: 'Inter_400Regular',
+    color: colors.accent,
+    flex: 1,
   },
   section: {
     marginBottom: 20,

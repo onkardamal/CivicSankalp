@@ -1,10 +1,15 @@
 import React, { createContext, useContext, useState, useEffect, useMemo, ReactNode } from 'react';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { UserProfile } from './types';
-import { getUserProfile, updateUserProfile, initializeData } from './data-store';
+import { getUserProfile, upsertUserProfile, updateUserProfile } from './data-store';
+import * as Crypto from 'expo-crypto';
+
+const USER_ID_KEY = 'civicsankalp_user_id';
+const ONBOARDED_KEY = 'civicsankalp_onboarded';
 
 interface AuthContextValue {
   user: UserProfile | null;
+  userId: string | null;
   isLoading: boolean;
   isOnboarded: boolean;
   login: (name: string, phone: string) => Promise<void>;
@@ -16,6 +21,7 @@ const AuthContext = createContext<AuthContextValue | null>(null);
 
 export function AuthProvider({ children }: { children: ReactNode }) {
   const [user, setUser] = useState<UserProfile | null>(null);
+  const [userId, setUserId] = useState<string | null>(null);
   const [isLoading, setIsLoading] = useState(true);
   const [isOnboarded, setIsOnboarded] = useState(false);
 
@@ -23,14 +29,26 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     loadUser();
   }, []);
 
+  async function getOrCreateUserId(): Promise<string> {
+    let id = await AsyncStorage.getItem(USER_ID_KEY);
+    if (!id) {
+      id = await Crypto.randomUUID();
+      await AsyncStorage.setItem(USER_ID_KEY, id);
+    }
+    return id;
+  }
+
   async function loadUser() {
     try {
-      await initializeData();
-      const onboarded = await AsyncStorage.getItem('civicsankalp_onboarded');
+      const onboarded = await AsyncStorage.getItem(ONBOARDED_KEY);
       if (onboarded === 'true') {
-        const profile = await getUserProfile();
-        setUser(profile);
-        setIsOnboarded(true);
+        const id = await getOrCreateUserId();
+        setUserId(id);
+        const profile = await getUserProfile(id);
+        if (profile) {
+          setUser(profile);
+          setIsOnboarded(true);
+        }
       }
     } catch (e) {
       console.error('Failed to load user:', e);
@@ -40,31 +58,35 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   }
 
   async function login(name: string, phone: string) {
-    await initializeData();
-    const profile = await updateUserProfile({ fullName: name, phone });
+    const id = await getOrCreateUserId();
+    setUserId(id);
+    const profile = await upsertUserProfile(id, name.trim(), phone);
     setUser(profile);
     setIsOnboarded(true);
-    await AsyncStorage.setItem('civicsankalp_onboarded', 'true');
+    await AsyncStorage.setItem(ONBOARDED_KEY, 'true');
   }
 
   async function updateProfileFn(updates: Partial<UserProfile>) {
-    const updated = await updateUserProfile(updates);
+    if (!userId) return;
+    const updated = await updateUserProfile(userId, updates);
     setUser(updated);
   }
 
   async function refreshUser() {
-    const profile = await getUserProfile();
-    setUser(profile);
+    if (!userId) return;
+    const profile = await getUserProfile(userId);
+    if (profile) setUser(profile);
   }
 
   const value = useMemo(() => ({
     user,
+    userId,
     isLoading,
     isOnboarded,
     login,
     updateProfile: updateProfileFn,
     refreshUser,
-  }), [user, isLoading, isOnboarded]);
+  }), [user, userId, isLoading, isOnboarded]);
 
   return (
     <AuthContext.Provider value={value}>

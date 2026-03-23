@@ -35,26 +35,10 @@ function InfoRow({ icon, label, value }: { icon: string; label: string; value: s
 }
 
 const infoStyles = StyleSheet.create({
-  row: {
-    flexDirection: 'row',
-    gap: 12,
-    paddingVertical: 10,
-  },
-  content: {
-    flex: 1,
-  },
-  label: {
-    fontSize: 11,
-    fontFamily: 'Inter_400Regular',
-    color: colors.textTertiary,
-    marginBottom: 2,
-  },
-  value: {
-    fontSize: 14,
-    fontFamily: 'Inter_400Regular',
-    color: colors.text,
-    lineHeight: 20,
-  },
+  row: { flexDirection: 'row', gap: 12, paddingVertical: 10 },
+  content: { flex: 1 },
+  label: { fontSize: 11, fontFamily: 'Inter_400Regular', color: colors.textTertiary, marginBottom: 2 },
+  value: { fontSize: 14, fontFamily: 'Inter_400Regular', color: colors.text, lineHeight: 20 },
 });
 
 export default function ReportDetailScreen() {
@@ -65,12 +49,14 @@ export default function ReportDetailScreen() {
     queryKey: ['report', id],
     queryFn: () => getReportById(id),
     enabled: !!id,
+    staleTime: 0,
   });
 
   const { data: updates = [] } = useQuery({
     queryKey: ['statusUpdates', id],
     queryFn: () => getStatusUpdates(id),
     enabled: !!id,
+    staleTime: 0,
   });
 
   if (!report) {
@@ -83,6 +69,7 @@ export default function ReportDetailScreen() {
   }
 
   const catInfo = getCategoryInfo(report.category);
+  const priorityColor = report.priority >= 8 ? colors.error : report.priority >= 6 ? '#F59E0B' : colors.accent;
 
   return (
     <ScrollView
@@ -92,7 +79,10 @@ export default function ReportDetailScreen() {
     >
       <View style={detailStyles.statusHeader}>
         <StatusBadge status={report.status} size="large" />
-        <Text style={detailStyles.priority}>Priority {report.priority}/10</Text>
+        <View style={detailStyles.priorityBadge}>
+          <View style={[detailStyles.priorityDot, { backgroundColor: priorityColor }]} />
+          <Text style={[detailStyles.priority, { color: priorityColor }]}>Priority {report.priority}/10</Text>
+        </View>
       </View>
 
       <Text style={detailStyles.title}>{report.title}</Text>
@@ -100,9 +90,33 @@ export default function ReportDetailScreen() {
       <View style={detailStyles.categoryRow}>
         <CategoryIcon category={report.category} size={18} />
         <Text style={detailStyles.categoryLabel}>{catInfo.label}</Text>
-        <Text style={detailStyles.dot}>   </Text>
+        <Text style={detailStyles.dot}>  ·  </Text>
         <Text style={detailStyles.dateLabel}>{formatDate(report.createdAt)}</Text>
       </View>
+
+      {(report.aiSummary || (report.aiTags && report.aiTags.length > 0)) && (
+        <View style={detailStyles.aiCard}>
+          <View style={detailStyles.aiHeader}>
+            <MaterialCommunityIcons name="robot-outline" size={16} color={colors.accent} />
+            <Text style={detailStyles.aiTitle}>AI Analysis</Text>
+          </View>
+          {report.aiSummary ? (
+            <Text style={detailStyles.aiSummary}>{report.aiSummary}</Text>
+          ) : null}
+          {report.aiPriorityReason ? (
+            <Text style={detailStyles.aiReason}>{report.aiPriorityReason}</Text>
+          ) : null}
+          {report.aiTags && report.aiTags.length > 0 && (
+            <View style={detailStyles.tagsRow}>
+              {report.aiTags.map((tag, i) => (
+                <View key={i} style={detailStyles.tag}>
+                  <Text style={detailStyles.tagText}>{tag}</Text>
+                </View>
+              ))}
+            </View>
+          )}
+        </View>
+      )}
 
       <Text style={detailStyles.description}>{report.description}</Text>
 
@@ -147,119 +161,51 @@ export default function ReportDetailScreen() {
 }
 
 const styles = StyleSheet.create({
-  container: {
-    flex: 1,
-    backgroundColor: colors.background,
-  },
-  content: {
-    padding: 20,
-  },
-  loading: {
-    flex: 1,
-    alignItems: 'center',
-    justifyContent: 'center',
-    backgroundColor: colors.background,
-    gap: 12,
-  },
-  loadingText: {
-    fontSize: 15,
-    fontFamily: 'Inter_400Regular',
-    color: colors.textSecondary,
-  },
+  container: { flex: 1, backgroundColor: colors.background },
+  content: { padding: 20 },
+  loading: { flex: 1, alignItems: 'center', justifyContent: 'center', backgroundColor: colors.background, gap: 12 },
+  loadingText: { fontSize: 15, fontFamily: 'Inter_400Regular', color: colors.textSecondary },
 });
 
 const detailStyles = StyleSheet.create({
-  statusHeader: {
-    flexDirection: 'row',
-    justifyContent: 'space-between',
-    alignItems: 'center',
-    marginBottom: 16,
-  },
-  priority: {
-    fontSize: 13,
-    fontFamily: 'Inter_600SemiBold',
-    color: colors.textSecondary,
-  },
-  title: {
-    fontSize: 22,
-    fontFamily: 'Inter_700Bold',
-    color: colors.text,
-    lineHeight: 30,
-    marginBottom: 10,
-  },
-  categoryRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 8,
-    marginBottom: 16,
-  },
-  categoryLabel: {
-    fontSize: 14,
-    fontFamily: 'Inter_600SemiBold',
-    color: colors.textSecondary,
-  },
-  dot: {
-    color: colors.textTertiary,
-  },
-  dateLabel: {
-    fontSize: 12,
-    fontFamily: 'Inter_400Regular',
-    color: colors.textTertiary,
-  },
-  description: {
-    fontSize: 15,
-    fontFamily: 'Inter_400Regular',
-    color: colors.text,
-    lineHeight: 24,
-    marginBottom: 24,
-  },
-  sectionTitle: {
-    fontSize: 16,
-    fontFamily: 'Inter_600SemiBold',
-    color: colors.text,
-    marginBottom: 12,
-  },
-  imageSection: {
-    marginBottom: 24,
-  },
-  imageScroll: {
-    gap: 10,
-  },
-  image: {
-    width: 200,
-    height: 150,
+  statusHeader: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginBottom: 16 },
+  priorityBadge: { flexDirection: 'row', alignItems: 'center', gap: 5 },
+  priorityDot: { width: 7, height: 7, borderRadius: 4 },
+  priority: { fontSize: 13, fontFamily: 'Inter_600SemiBold' },
+  title: { fontSize: 22, fontFamily: 'Inter_700Bold', color: colors.text, lineHeight: 30, marginBottom: 10 },
+  categoryRow: { flexDirection: 'row', alignItems: 'center', gap: 6, marginBottom: 16 },
+  categoryLabel: { fontSize: 14, fontFamily: 'Inter_600SemiBold', color: colors.textSecondary },
+  dot: { color: colors.textTertiary },
+  dateLabel: { fontSize: 12, fontFamily: 'Inter_400Regular', color: colors.textTertiary },
+  aiCard: {
+    backgroundColor: colors.accent + '0D',
     borderRadius: 12,
-    backgroundColor: colors.surfaceSecondary,
+    padding: 14,
+    marginBottom: 20,
+    borderWidth: 1,
+    borderColor: colors.accent + '25',
   },
-  infoSection: {
-    marginBottom: 24,
-  },
+  aiHeader: { flexDirection: 'row', alignItems: 'center', gap: 6, marginBottom: 8 },
+  aiTitle: { fontSize: 12, fontFamily: 'Inter_600SemiBold', color: colors.accent, textTransform: 'uppercase', letterSpacing: 0.5 },
+  aiSummary: { fontSize: 14, fontFamily: 'Inter_400Regular', color: colors.text, lineHeight: 21, marginBottom: 4 },
+  aiReason: { fontSize: 12, fontFamily: 'Inter_400Regular', color: colors.textSecondary, lineHeight: 18, marginBottom: 8 },
+  tagsRow: { flexDirection: 'row', flexWrap: 'wrap', gap: 6 },
+  tag: { backgroundColor: colors.accent + '18', borderRadius: 8, paddingHorizontal: 8, paddingVertical: 3 },
+  tagText: { fontSize: 11, fontFamily: 'Inter_600SemiBold', color: colors.accent },
+  description: { fontSize: 15, fontFamily: 'Inter_400Regular', color: colors.text, lineHeight: 24, marginBottom: 24 },
+  sectionTitle: { fontSize: 16, fontFamily: 'Inter_600SemiBold', color: colors.text, marginBottom: 12 },
+  imageSection: { marginBottom: 24 },
+  imageScroll: { gap: 10 },
+  image: { width: 200, height: 150, borderRadius: 12, backgroundColor: colors.surfaceSecondary },
+  infoSection: { marginBottom: 24 },
   infoCard: {
-    backgroundColor: colors.surface,
-    borderRadius: 14,
-    padding: 16,
-    shadowColor: '#000',
-    shadowOffset: { width: 0, height: 1 },
-    shadowOpacity: 0.04,
-    shadowRadius: 4,
-    elevation: 1,
+    backgroundColor: colors.surface, borderRadius: 14, padding: 16,
+    shadowColor: '#000', shadowOffset: { width: 0, height: 1 }, shadowOpacity: 0.04, shadowRadius: 4, elevation: 1,
   },
-  separator: {
-    height: 1,
-    backgroundColor: colors.borderLight,
-    marginVertical: 2,
-  },
-  timelineSection: {
-    marginBottom: 16,
-  },
+  separator: { height: 1, backgroundColor: colors.borderLight, marginVertical: 2 },
+  timelineSection: { marginBottom: 16 },
   timelineCard: {
-    backgroundColor: colors.surface,
-    borderRadius: 14,
-    padding: 16,
-    shadowColor: '#000',
-    shadowOffset: { width: 0, height: 1 },
-    shadowOpacity: 0.04,
-    shadowRadius: 4,
-    elevation: 1,
+    backgroundColor: colors.surface, borderRadius: 14, padding: 16,
+    shadowColor: '#000', shadowOffset: { width: 0, height: 1 }, shadowOpacity: 0.04, shadowRadius: 4, elevation: 1,
   },
 });
