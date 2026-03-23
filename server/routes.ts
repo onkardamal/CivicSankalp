@@ -9,17 +9,15 @@ import { reports } from "../shared/schema";
 import { eq } from "drizzle-orm";
 
 const BUCKET_ID = process.env.DEFAULT_OBJECT_STORAGE_BUCKET_ID || "";
-const REPLIT_DEV_DOMAIN = process.env.REPLIT_DEV_DOMAIN || process.env.REPLIT_DOMAINS || "";
 
 function getObjectStorageClient() {
   return new ObjectStorageClient({ bucketId: BUCKET_ID });
 }
 
-function getServerBaseUrl(): string {
-  if (REPLIT_DEV_DOMAIN) {
-    return `https://${REPLIT_DEV_DOMAIN}:5000`;
-  }
-  return "http://localhost:5000";
+function getRequestBaseUrl(req: Request): string {
+  const proto = (req.headers["x-forwarded-proto"] as string | undefined) ?? req.protocol ?? "https";
+  const host = (req.headers["x-forwarded-host"] as string | undefined) ?? req.get("host") ?? "";
+  return `${proto}://${host}`;
 }
 
 const POINTS_FOR_REPORT = 5;
@@ -314,7 +312,7 @@ export async function registerRoutes(app: Express): Promise<Server> {
       if (!result.ok) {
         return res.status(500).json({ error: "Failed to upload image to storage" });
       }
-      const publicUrl = `${getServerBaseUrl()}/api/images/${filename}`;
+      const publicUrl = `${getRequestBaseUrl(req)}/api/images/${filename}`;
       return res.json({ url: publicUrl });
     } catch (e: any) {
       res.status(500).json({ error: e.message });

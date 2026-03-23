@@ -223,7 +223,15 @@ export default function ReportScreen() {
       let serverImageUrls: string[] = [];
       if (imageUris.length > 0) {
         const uploadResults = await Promise.all(imageUris.map(uploadImageToServer));
-        serverImageUrls = uploadResults.filter(Boolean) as string[];
+        const failedCount = uploadResults.filter((u) => u === null).length;
+        if (failedCount > 0) {
+          throw new Error(
+            failedCount === imageUris.length
+              ? 'Photo upload failed. Please check your connection and try again.'
+              : `${failedCount} of ${imageUris.length} photos failed to upload. Please try again.`
+          );
+        }
+        serverImageUrls = uploadResults as string[];
       }
 
       return createReport({

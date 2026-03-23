@@ -614,15 +614,21 @@
         <label>Photos (${r.imageUris.length})</label>
         <div style="display:flex; flex-wrap:wrap; gap:10px; margin-top:8px">
           ${r.imageUris.map(uri => {
+            // Strictly validate URL — only allow /api/images/{uuid}.{ext} paths (server-issued)
+            // This prevents XSS via user-controlled imageUri values
+            const IMG_PATH_RE = /^\/api\/images\/[a-f0-9-]+\.(jpg|jpeg|png|gif)$/i;
+            const ABS_IMG_RE = /^https?:\/\/[a-z0-9.-]+(?::\d+)?\/api\/images\/[a-f0-9-]+\.(jpg|jpeg|png|gif)$/i;
             let src = null;
-            if (uri.startsWith('https://') || uri.startsWith('http://')) {
-              src = uri;
-            } else if (uri.startsWith('/api/images/')) {
+            if (IMG_PATH_RE.test(uri)) {
               src = `${API}${uri}`;
+            } else if (ABS_IMG_RE.test(uri)) {
+              src = uri;
             }
-            return src
-              ? `<a href="${src}" target="_blank" rel="noopener"><img src="${src}" alt="Report photo" style="width:120px; height:90px; object-fit:cover; border-radius:8px; border:1px solid var(--border); cursor:zoom-in" onerror="this.replaceWith(Object.assign(document.createElement('div'),{textContent:'Unavailable',style:'width:120px;height:90px;display:flex;align-items:center;justify-content:center;background:var(--surface-2);border-radius:8px;font-size:12px;color:var(--text-secondary)'}))"></a>`
-              : `<div style="width:120px;height:90px;display:flex;align-items:center;justify-content:center;background:var(--surface-2);border-radius:8px;font-size:12px;color:var(--text-secondary);border:1px solid var(--border)">Unavailable</div>`;
+            if (!src) {
+              return `<div style="width:120px;height:90px;display:flex;align-items:center;justify-content:center;background:var(--surface-2);border-radius:8px;font-size:12px;color:var(--text-secondary);border:1px solid var(--border)">Unavailable</div>`;
+            }
+            const safeAttr = src.replace(/"/g, '%22');
+            return `<a href="${safeAttr}" target="_blank" rel="noopener noreferrer"><img src="${safeAttr}" alt="Report photo" style="width:120px; height:90px; object-fit:cover; border-radius:8px; border:1px solid var(--border); cursor:zoom-in" onerror="this.replaceWith(Object.assign(document.createElement('div'),{textContent:'Unavailable',style:'width:120px;height:90px;display:flex;align-items:center;justify-content:center;background:var(--surface-2);border-radius:8px;font-size:12px;color:var(--text-secondary)'}))"></a>`;
           }).join('')}
         </div>
       </div>` : ''}
