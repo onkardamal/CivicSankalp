@@ -32,6 +32,7 @@ export const reports = pgTable("reports", {
   aiSummary: text("ai_summary"),
   aiTags: jsonb("ai_tags").$type<string[]>().default([]),
   aiPriorityReason: text("ai_priority_reason"),
+  isEmergency: boolean("is_emergency").notNull().default(false),
   resolvedAt: timestamp("resolved_at"),
   createdAt: timestamp("created_at").defaultNow().notNull(),
   updatedAt: timestamp("updated_at").defaultNow().notNull(),

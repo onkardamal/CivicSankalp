@@ -1,7 +1,7 @@
 import React, { createContext, useContext, useState, useEffect, useMemo, ReactNode } from 'react';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { UserProfile } from './types';
-import { getUserProfile, upsertUserProfile, updateUserProfile } from './data-store';
+import { getUserProfile, upsertUserProfile, updateUserProfile, deleteAccount } from './data-store';
 import * as Crypto from 'expo-crypto';
 
 const USER_ID_KEY = 'civicsankalp_user_id';
@@ -12,9 +12,10 @@ interface AuthContextValue {
   userId: string | null;
   isLoading: boolean;
   isOnboarded: boolean;
-  login: (name: string, phone: string) => Promise<void>;
+  login: (name: string, phone: string, ward?: string) => Promise<void>;
   updateProfile: (updates: Partial<UserProfile>) => Promise<void>;
   refreshUser: () => Promise<void>;
+  deleteUserAccount: () => Promise<void>;
 }
 
 const AuthContext = createContext<AuthContextValue | null>(null);
@@ -57,10 +58,10 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     }
   }
 
-  async function login(name: string, phone: string) {
+  async function login(name: string, phone: string, ward?: string) {
     const id = await getOrCreateUserId();
     setUserId(id);
-    const profile = await upsertUserProfile(id, name.trim(), phone);
+    const profile = await upsertUserProfile(id, name.trim(), phone, ward);
     setUser(profile);
     setIsOnboarded(true);
     await AsyncStorage.setItem(ONBOARDED_KEY, 'true');
@@ -78,6 +79,15 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     if (profile) setUser(profile);
   }
 
+  async function deleteUserAccount() {
+    if (!userId) return;
+    await deleteAccount(userId);
+    setUser(null);
+    setUserId(null);
+    setIsOnboarded(false);
+    await AsyncStorage.multiRemove([USER_ID_KEY, ONBOARDED_KEY]);
+  }
+
   const value = useMemo(() => ({
     user,
     userId,
@@ -86,6 +96,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     login,
     updateProfile: updateProfileFn,
     refreshUser,
+    deleteUserAccount,
   }), [user, userId, isLoading, isOnboarded]);
 
   return (

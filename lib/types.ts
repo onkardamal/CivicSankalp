@@ -29,6 +29,7 @@ export interface Report {
   aiSummary?: string;
   aiTags?: string[];
   aiPriorityReason?: string;
+  isEmergency?: boolean;
   createdAt: string;
   updatedAt: string;
   resolvedAt?: string;

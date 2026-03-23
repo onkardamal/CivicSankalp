@@ -1,5 +1,5 @@
-import React, { useCallback } from 'react';
-import { View, Text, StyleSheet, FlatList, Pressable, RefreshControl, Platform } from 'react-native';
+import React, { useCallback, useState, useMemo } from 'react';
+import { View, Text, StyleSheet, FlatList, Pressable, RefreshControl, Platform, TextInput } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { MaterialCommunityIcons, Ionicons } from '@expo/vector-icons';
 import { LinearGradient } from 'expo-linear-gradient';
@@ -10,6 +10,7 @@ import colors from '@/constants/colors';
 import { useAuth } from '@/lib/auth-context';
 import { getAllReports } from '@/lib/data-store';
 import { Report } from '@/lib/types';
+import { CATEGORIES, IssueCategory } from '@/constants/categories';
 import ReportCard from '@/components/ReportCard';
 
 function StatsCard({ icon, label, value, color }: { icon: string; label: string; value: number; color: string }) {
@@ -26,48 +27,44 @@ function StatsCard({ icon, label, value, color }: { icon: string; label: string;
 
 const statsStyles = StyleSheet.create({
   card: {
-    flex: 1,
-    backgroundColor: colors.surface,
-    borderRadius: 14,
-    padding: 14,
+    flex: 1, backgroundColor: colors.surface, borderRadius: 14, padding: 14,
     alignItems: 'center',
-    shadowColor: '#000',
-    shadowOffset: { width: 0, height: 1 },
-    shadowOpacity: 0.04,
-    shadowRadius: 4,
-    elevation: 1,
+    shadowColor: '#000', shadowOffset: { width: 0, height: 1 }, shadowOpacity: 0.04, shadowRadius: 4, elevation: 1,
   },
-  iconBg: {
-    width: 36,
-    height: 36,
-    borderRadius: 18,
-    alignItems: 'center',
-    justifyContent: 'center',
-    marginBottom: 8,
-  },
-  value: {
-    fontSize: 22,
-    fontFamily: 'Inter_700Bold',
-    color: colors.text,
-  },
-  label: {
-    fontSize: 11,
-    fontFamily: 'Inter_400Regular',
-    color: colors.textSecondary,
-    marginTop: 2,
-  },
+  iconBg: { width: 36, height: 36, borderRadius: 18, alignItems: 'center', justifyContent: 'center', marginBottom: 8 },
+  value: { fontSize: 22, fontFamily: 'Inter_700Bold', color: colors.text },
+  label: { fontSize: 11, fontFamily: 'Inter_400Regular', color: colors.textSecondary, marginTop: 2 },
 });
 
 export default function HomeScreen() {
   const insets = useSafeAreaInsets();
   const { user, refreshUser } = useAuth();
   const webTopInset = Platform.OS === 'web' ? 67 : 0;
+  const [search, setSearch] = useState('');
+  const [activeCategory, setActiveCategory] = useState<IssueCategory | 'all'>('all');
 
   const { data: reports = [], isLoading, refetch } = useQuery({
     queryKey: ['reports'],
     queryFn: getAllReports,
     staleTime: 0,
   });
+
+  const filteredReports = useMemo(() => {
+    let result = reports;
+    if (activeCategory !== 'all') {
+      result = result.filter(r => r.category === activeCategory);
+    }
+    if (search.trim()) {
+      const q = search.toLowerCase().trim();
+      result = result.filter(r =>
+        r.title.toLowerCase().includes(q) ||
+        r.description.toLowerCase().includes(q) ||
+        r.address.toLowerCase().includes(q) ||
+        r.reporterName.toLowerCase().includes(q)
+      );
+    }
+    return result;
+  }, [reports, search, activeCategory]);
 
   const onRefresh = useCallback(async () => {
     await refreshUser();
@@ -93,9 +90,7 @@ export default function HomeScreen() {
           </View>
         </View>
 
-        <Text style={headerStyles.tagline}>
-          Making our city better, one report at a time
-        </Text>
+        <Text style={headerStyles.tagline}>Making our city better, one report at a time</Text>
       </LinearGradient>
 
       <View style={headerStyles.statsRow}>
@@ -104,9 +99,57 @@ export default function HomeScreen() {
         <StatsCard icon="star-four-points" label="Points" value={user?.impactPoints || 0} color="#FFD700" />
       </View>
 
+      <View style={headerStyles.searchSection}>
+        <View style={headerStyles.searchBar}>
+          <Ionicons name="search" size={18} color={colors.textTertiary} />
+          <TextInput
+            style={headerStyles.searchInput}
+            placeholder="Search reports..."
+            placeholderTextColor={colors.textTertiary}
+            value={search}
+            onChangeText={setSearch}
+            returnKeyType="search"
+            clearButtonMode="while-editing"
+          />
+          {search.length > 0 && (
+            <Pressable onPress={() => setSearch('')}>
+              <Ionicons name="close-circle" size={18} color={colors.textTertiary} />
+            </Pressable>
+          )}
+        </View>
+
+        <FlatList
+          horizontal
+          data={[{ key: 'all', label: 'All', icon: 'view-grid' }, ...CATEGORIES.map(c => ({ key: c.key, label: c.label, icon: c.icon }))]}
+          keyExtractor={item => item.key}
+          showsHorizontalScrollIndicator={false}
+          contentContainerStyle={headerStyles.categoryList}
+          renderItem={({ item }) => {
+            const isActive = activeCategory === item.key;
+            return (
+              <Pressable
+                onPress={() => setActiveCategory(item.key as IssueCategory | 'all')}
+                style={[headerStyles.categoryChip, isActive && headerStyles.categoryChipActive]}
+              >
+                <MaterialCommunityIcons
+                  name={item.icon as any}
+                  size={14}
+                  color={isActive ? '#fff' : colors.textSecondary}
+                />
+                <Text style={[headerStyles.categoryText, isActive && headerStyles.categoryTextActive]}>
+                  {item.label}
+                </Text>
+              </Pressable>
+            );
+          }}
+        />
+      </View>
+
       <View style={headerStyles.sectionHeader}>
-        <Text style={headerStyles.sectionTitle}>Recent Reports</Text>
-        <Text style={headerStyles.sectionCount}>{reports.length} total</Text>
+        <Text style={headerStyles.sectionTitle}>
+          {activeCategory === 'all' && !search ? 'Recent Reports' : 'Results'}
+        </Text>
+        <Text style={headerStyles.sectionCount}>{filteredReports.length} found</Text>
       </View>
     </View>
   );
@@ -132,6 +175,16 @@ export default function HomeScreen() {
       );
     }
 
+    if (search || activeCategory !== 'all') {
+      return (
+        <View style={emptyStyles.empty}>
+          <MaterialCommunityIcons name="magnify" size={48} color={colors.textTertiary} />
+          <Text style={emptyStyles.emptyTitle}>No results</Text>
+          <Text style={emptyStyles.emptyText}>Try a different search or category</Text>
+        </View>
+      );
+    }
+
     return (
       <View style={emptyStyles.empty}>
         <MaterialCommunityIcons name="clipboard-text-outline" size={48} color={colors.textTertiary} />
@@ -144,7 +197,7 @@ export default function HomeScreen() {
   return (
     <View style={styles.container}>
       <FlatList
-        data={reports}
+        data={filteredReports}
         keyExtractor={(item) => item.id}
         renderItem={({ item }) => (
           <ReportCard report={item} onPress={() => router.push({ pathname: '/report/[id]', params: { id: item.id } })} />
@@ -157,6 +210,7 @@ export default function HomeScreen() {
         contentContainerStyle={[styles.list, { paddingBottom: Platform.OS === 'web' ? 34 + 84 : 100 }]}
         showsVerticalScrollIndicator={false}
         scrollEnabled={!!reports.length || isLoading}
+        keyboardShouldPersistTaps="handled"
       />
 
       <Pressable
@@ -180,13 +234,8 @@ export default function HomeScreen() {
 }
 
 const styles = StyleSheet.create({
-  container: {
-    flex: 1,
-    backgroundColor: colors.background,
-  },
-  list: {
-    flexGrow: 1,
-  },
+  container: { flex: 1, backgroundColor: colors.background },
+  list: { flexGrow: 1 },
 });
 
 const headerStyles = StyleSheet.create({
@@ -196,141 +245,66 @@ const headerStyles = StyleSheet.create({
     borderBottomLeftRadius: 24,
     borderBottomRightRadius: 24,
   },
-  topRow: {
-    flexDirection: 'row',
-    justifyContent: 'space-between',
-    alignItems: 'flex-start',
-    marginBottom: 8,
-  },
-  greeting: {
-    flex: 1,
-  },
-  hello: {
-    fontSize: 14,
-    color: 'rgba(255,255,255,0.7)',
-    fontFamily: 'Inter_400Regular',
-  },
-  name: {
-    fontSize: 24,
-    color: '#fff',
-    fontFamily: 'Inter_700Bold',
-    marginTop: 2,
-  },
+  topRow: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'flex-start', marginBottom: 8 },
+  greeting: { flex: 1 },
+  hello: { fontSize: 14, color: 'rgba(255,255,255,0.7)', fontFamily: 'Inter_400Regular' },
+  name: { fontSize: 24, color: '#fff', fontFamily: 'Inter_700Bold', marginTop: 2 },
   pointsBadge: {
-    flexDirection: 'row',
-    alignItems: 'center',
+    flexDirection: 'row', alignItems: 'center',
     backgroundColor: 'rgba(255,255,255,0.15)',
-    paddingHorizontal: 12,
-    paddingVertical: 6,
-    borderRadius: 20,
-    gap: 6,
+    paddingHorizontal: 12, paddingVertical: 6, borderRadius: 20, gap: 6,
   },
-  pointsText: {
-    color: '#fff',
-    fontSize: 15,
-    fontFamily: 'Inter_600SemiBold',
+  pointsText: { color: '#fff', fontSize: 15, fontFamily: 'Inter_600SemiBold' },
+  tagline: { color: 'rgba(255,255,255,0.6)', fontSize: 13, fontFamily: 'Inter_400Regular', marginTop: 4 },
+  statsRow: { flexDirection: 'row', gap: 10, marginHorizontal: 16, marginTop: -20, marginBottom: 16 },
+  searchSection: { paddingHorizontal: 16, marginBottom: 16, gap: 10 },
+  searchBar: {
+    flexDirection: 'row', alignItems: 'center', gap: 10,
+    backgroundColor: colors.surface, borderRadius: 12,
+    paddingHorizontal: 14, paddingVertical: 10,
+    borderWidth: 1, borderColor: colors.border,
   },
-  tagline: {
-    color: 'rgba(255,255,255,0.6)',
-    fontSize: 13,
-    fontFamily: 'Inter_400Regular',
-    marginTop: 4,
+  searchInput: {
+    flex: 1, fontSize: 15, fontFamily: 'Inter_400Regular',
+    color: colors.text, paddingVertical: 0,
   },
-  statsRow: {
-    flexDirection: 'row',
-    gap: 10,
-    marginHorizontal: 16,
-    marginTop: -20,
-    marginBottom: 20,
+  categoryList: { gap: 8, paddingRight: 4 },
+  categoryChip: {
+    flexDirection: 'row', alignItems: 'center', gap: 6,
+    paddingHorizontal: 12, paddingVertical: 7,
+    borderRadius: 20, backgroundColor: colors.surface,
+    borderWidth: 1, borderColor: colors.border,
   },
+  categoryChipActive: { backgroundColor: colors.primary, borderColor: colors.primary },
+  categoryText: { fontSize: 13, fontFamily: 'Inter_400Regular', color: colors.textSecondary },
+  categoryTextActive: { color: '#fff', fontFamily: 'Inter_600SemiBold' },
   sectionHeader: {
-    flexDirection: 'row',
-    justifyContent: 'space-between',
-    alignItems: 'center',
-    paddingHorizontal: 20,
-    marginBottom: 12,
+    flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center',
+    paddingHorizontal: 20, marginBottom: 12,
   },
-  sectionTitle: {
-    fontSize: 18,
-    fontFamily: 'Inter_600SemiBold',
-    color: colors.text,
-  },
-  sectionCount: {
-    fontSize: 13,
-    fontFamily: 'Inter_400Regular',
-    color: colors.textSecondary,
-  },
+  sectionTitle: { fontSize: 18, fontFamily: 'Inter_600SemiBold', color: colors.text },
+  sectionCount: { fontSize: 13, fontFamily: 'Inter_400Regular', color: colors.textSecondary },
 });
 
 const emptyStyles = StyleSheet.create({
-  container: {
-    padding: 16,
-    gap: 12,
-  },
-  skeleton: {
-    backgroundColor: colors.surface,
-    borderRadius: 16,
-    padding: 16,
-    marginHorizontal: 16,
-    gap: 10,
-  },
-  skeletonHeader: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 10,
-  },
-  skeletonCircle: {
-    width: 38,
-    height: 38,
-    borderRadius: 19,
-    backgroundColor: colors.surfaceSecondary,
-  },
-  skeletonLines: {
-    flex: 1,
-    gap: 6,
-  },
-  skeletonLine: {
-    height: 12,
-    borderRadius: 6,
-    backgroundColor: colors.surfaceSecondary,
-  },
-  empty: {
-    alignItems: 'center',
-    padding: 48,
-    gap: 8,
-  },
-  emptyTitle: {
-    fontSize: 17,
-    fontFamily: 'Inter_600SemiBold',
-    color: colors.text,
-  },
-  emptyText: {
-    fontSize: 14,
-    fontFamily: 'Inter_400Regular',
-    color: colors.textSecondary,
-    textAlign: 'center',
-  },
+  container: { padding: 16, gap: 12 },
+  skeleton: { backgroundColor: colors.surface, borderRadius: 16, padding: 16, marginHorizontal: 16, gap: 10 },
+  skeletonHeader: { flexDirection: 'row', alignItems: 'center', gap: 10 },
+  skeletonCircle: { width: 38, height: 38, borderRadius: 19, backgroundColor: colors.surfaceSecondary },
+  skeletonLines: { flex: 1, gap: 6 },
+  skeletonLine: { height: 12, borderRadius: 6, backgroundColor: colors.surfaceSecondary },
+  empty: { alignItems: 'center', padding: 48, gap: 8 },
+  emptyTitle: { fontSize: 17, fontFamily: 'Inter_600SemiBold', color: colors.text },
+  emptyText: { fontSize: 14, fontFamily: 'Inter_400Regular', color: colors.textSecondary, textAlign: 'center' },
 });
 
 const fabStyles = StyleSheet.create({
   fab: {
-    position: 'absolute',
-    right: 20,
+    position: 'absolute', right: 20,
     bottom: Platform.OS === 'web' ? 34 + 84 + 8 : 100,
-    shadowColor: colors.accent,
-    shadowOffset: { width: 0, height: 4 },
-    shadowOpacity: 0.35,
-    shadowRadius: 8,
-    elevation: 6,
+    shadowColor: colors.accent, shadowOffset: { width: 0, height: 4 },
+    shadowOpacity: 0.35, shadowRadius: 8, elevation: 6,
   },
-  fabPressed: {
-    transform: [{ scale: 0.92 }],
-  },
-  fabGradient: {
-    width: 56,
-    height: 56,
-    borderRadius: 28,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
+  fabPressed: { transform: [{ scale: 0.92 }] },
+  fabGradient: { width: 56, height: 56, borderRadius: 28, alignItems: 'center', justifyContent: 'center' },
 });

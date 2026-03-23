@@ -22,16 +22,20 @@ export async function getUserProfile(userId: string): Promise<UserProfile | null
   }
 }
 
-export async function upsertUserProfile(id: string, fullName: string, phone: string): Promise<UserProfile> {
-  const res = await apiRequest('POST', '/api/citizens', { id, fullName, phone });
+export async function upsertUserProfile(id: string, fullName: string, phone: string, wardNumber?: string): Promise<UserProfile> {
+  const res = await apiRequest('POST', '/api/citizens', { id, fullName, phone, wardNumber });
   const data = await res.json();
   return mapProfile(data);
 }
 
 export async function updateUserProfile(userId: string, updates: Partial<UserProfile>): Promise<UserProfile> {
-  const res = await apiRequest('PATCH', `/api/citizens/${userId}`, updates);
+  const res = await apiRequest('PATCH', `/api/citizens/${userId}`, updates, { 'X-User-Id': userId });
   const data = await res.json();
   return mapProfile(data);
+}
+
+export async function deleteAccount(userId: string): Promise<void> {
+  await apiRequest('DELETE', `/api/citizens/${userId}`, undefined, { 'X-User-Id': userId });
 }
 
 export async function getAllReports(): Promise<Report[]> {
@@ -66,6 +70,7 @@ export async function createReport(input: {
   address: string;
   imageUris: string[];
   reporterId: string;
+  isEmergency?: boolean;
 }): Promise<{ report: Report; citizen: UserProfile }> {
   const res = await apiRequest('POST', '/api/reports', input);
   const data = await res.json();
@@ -80,8 +85,8 @@ export async function getStatusUpdates(reportId: string): Promise<StatusUpdate[]
   return data.map(mapStatusUpdate);
 }
 
-export async function deleteReport(reportId: string): Promise<void> {
-  await apiRequest('DELETE', `/api/reports/${reportId}`);
+export async function withdrawReport(reportId: string, userId: string): Promise<void> {
+  await apiRequest('DELETE', `/api/reports/${reportId}/withdraw`, undefined, { 'X-User-Id': userId });
 }
 
 export async function getLeaderboard(): Promise<LeaderboardEntry[]> {
@@ -94,6 +99,21 @@ export async function getLeaderboard(): Promise<LeaderboardEntry[]> {
     resolvedReports: d.resolvedReports ?? d.resolved_reports ?? 0,
     rank: d.rank ?? i + 1,
   }));
+}
+
+export async function getPublicStats(): Promise<{
+  total: number;
+  resolved: number;
+  responseRate: number;
+  avgResolutionDays: number | null;
+}> {
+  const data = await apiFetch<any>('/api/stats');
+  return {
+    total: data.total ?? 0,
+    resolved: data.resolved ?? 0,
+    responseRate: data.responseRate ?? 0,
+    avgResolutionDays: data.avgResolutionDays ?? null,
+  };
 }
 
 // ─── Mappers ──────────────────────────────────────────────────────────────────
@@ -129,6 +149,7 @@ function mapReport(d: any): Report {
     aiSummary: d.aiSummary ?? d.ai_summary,
     aiTags: d.aiTags ?? d.ai_tags ?? [],
     aiPriorityReason: d.aiPriorityReason ?? d.ai_priority_reason,
+    isEmergency: d.isEmergency ?? d.is_emergency ?? false,
     createdAt: d.createdAt ?? d.created_at,
     updatedAt: d.updatedAt ?? d.updated_at,
     resolvedAt: d.resolvedAt ?? d.resolved_at,

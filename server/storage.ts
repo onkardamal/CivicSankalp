@@ -19,8 +19,9 @@ export const db = drizzle(pool);
 export interface IStorage {
   // Citizen Profiles
   getCitizenProfile(id: string): Promise<CitizenProfile | undefined>;
-  upsertCitizenProfile(profile: { id: string; fullName: string; phone: string }): Promise<CitizenProfile>;
+  upsertCitizenProfile(profile: { id: string; fullName: string; phone: string; wardNumber?: string }): Promise<CitizenProfile>;
   updateCitizenProfile(id: string, updates: Partial<CitizenProfile>): Promise<CitizenProfile>;
+  deleteCitizenProfile(id: string): Promise<void>;
 
   // Reports
   getAllReports(): Promise<Report[]>;
@@ -38,6 +39,7 @@ export interface IStorage {
     imageUris: string[];
     reporterId: string;
     reporterName: string;
+    isEmergency?: boolean;
   }): Promise<Report>;
   updateReportStatus(id: string, status: string, resolvedAt?: Date): Promise<Report | undefined>;
   updateReportAI(id: string, aiSummary: string, aiTags: string[], aiPriorityReason: string, priority: number): Promise<void>;
@@ -70,19 +72,29 @@ export class DrizzleStorage implements IStorage {
     return profile;
   }
 
-  async upsertCitizenProfile(data: { id: string; fullName: string; phone: string }): Promise<CitizenProfile> {
+  async upsertCitizenProfile(data: { id: string; fullName: string; phone: string; wardNumber?: string }): Promise<CitizenProfile> {
     const existing = await this.getCitizenProfile(data.id);
     if (existing) {
       const [updated] = await db
         .update(citizenProfiles)
-        .set({ fullName: data.fullName, phone: data.phone, updatedAt: new Date() })
+        .set({
+          fullName: data.fullName,
+          phone: data.phone,
+          ...(data.wardNumber !== undefined ? { wardNumber: data.wardNumber } : {}),
+          updatedAt: new Date(),
+        })
         .where(eq(citizenProfiles.id, data.id))
         .returning();
       return updated;
     }
     const [created] = await db
       .insert(citizenProfiles)
-      .values({ id: data.id, fullName: data.fullName, phone: data.phone })
+      .values({
+        id: data.id,
+        fullName: data.fullName,
+        phone: data.phone,
+        ...(data.wardNumber ? { wardNumber: data.wardNumber } : {}),
+      })
       .returning();
     return created;
   }
@@ -94,6 +106,15 @@ export class DrizzleStorage implements IStorage {
       .where(eq(citizenProfiles.id, id))
       .returning();
     return updated;
+  }
+
+  async deleteCitizenProfile(id: string): Promise<void> {
+    const myReports = await this.getMyReports(id);
+    for (const report of myReports) {
+      await db.delete(statusUpdates).where(eq(statusUpdates.reportId, report.id));
+    }
+    await db.delete(reports).where(eq(reports.reporterId, id));
+    await db.delete(citizenProfiles).where(eq(citizenProfiles.id, id));
   }
 
   async getAllReports(): Promise<Report[]> {
@@ -121,8 +142,12 @@ export class DrizzleStorage implements IStorage {
     imageUris: string[];
     reporterId: string;
     reporterName: string;
+    isEmergency?: boolean;
   }): Promise<Report> {
-    const [report] = await db.insert(reports).values(data).returning();
+    const [report] = await db.insert(reports).values({
+      ...data,
+      isEmergency: data.isEmergency ?? false,
+    }).returning();
     return report;
   }
 
@@ -143,6 +168,7 @@ export class DrizzleStorage implements IStorage {
   }
 
   async deleteReport(id: string): Promise<void> {
+    await db.delete(statusUpdates).where(eq(statusUpdates.reportId, id));
     await db.delete(reports).where(eq(reports.id, id));
   }
 

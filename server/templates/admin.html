@@ -180,6 +180,40 @@
     .loading-row td { text-align: center; padding: 40px; color: var(--text-secondary); }
     .spinner { width: 24px; height: 24px; border: 3px solid var(--border); border-top-color: var(--primary); border-radius: 50%; animation: spin 0.7s linear infinite; display: inline-block; }
     @keyframes spin { to { transform: rotate(360deg); } }
+
+    /* Login Gate */
+    .login-gate {
+      position: fixed; inset: 0; background: var(--primary);
+      display: flex; align-items: center; justify-content: center;
+      z-index: 999; padding: 20px;
+    }
+    .login-gate.hidden { display: none; }
+    .login-card {
+      background: white; border-radius: 20px; padding: 40px;
+      width: 100%; max-width: 380px; box-shadow: 0 20px 60px rgba(0,0,0,0.3);
+    }
+    .login-card h2 { font-size: 22px; font-weight: 700; color: var(--primary); margin-bottom: 4px; }
+    .login-card p { font-size: 14px; color: var(--text-secondary); margin-bottom: 28px; }
+    .login-field { margin-bottom: 16px; }
+    .login-field label { display: block; font-size: 12px; font-weight: 600; color: var(--text-secondary); text-transform: uppercase; letter-spacing: 0.5px; margin-bottom: 8px; }
+    .login-field input {
+      width: 100%; padding: 12px 16px; border-radius: 10px;
+      border: 1.5px solid var(--border); font-size: 15px; outline: none; transition: border 0.15s;
+    }
+    .login-field input:focus { border-color: var(--primary-light); }
+    .login-btn {
+      width: 100%; padding: 14px; border-radius: 10px; background: var(--primary);
+      color: #fff; border: none; font-size: 15px; font-weight: 600; cursor: pointer;
+      transition: opacity 0.15s; margin-top: 4px;
+    }
+    .login-btn:hover { opacity: 0.87; }
+    .login-btn:disabled { opacity: 0.5; cursor: not-allowed; }
+    .login-error { color: var(--rejected); font-size: 13px; text-align: center; margin-top: 12px; min-height: 20px; }
+    .logout-btn {
+      padding: 6px 14px; border-radius: 8px; background: rgba(255,255,255,0.15);
+      color: #fff; border: none; font-size: 12px; cursor: pointer; transition: background 0.15s;
+    }
+    .logout-btn:hover { background: rgba(255,255,255,0.25); }
     
     /* Toast */
     .toast { position: fixed; bottom: 24px; right: 24px; background: var(--text); color: #fff; padding: 12px 20px; border-radius: 10px; font-size: 14px; font-weight: 500; z-index: 300; transform: translateY(100px); opacity: 0; transition: all 0.3s; }
@@ -200,6 +234,20 @@
   </style>
 </head>
 <body>
+<!-- Login Gate -->
+<div class="login-gate" id="login-gate">
+  <div class="login-card">
+    <h2>CivicSankalp Admin</h2>
+    <p>Municipal Dashboard — Authorized Access Only</p>
+    <div class="login-field">
+      <label>Admin Password</label>
+      <input type="password" id="login-password" placeholder="Enter admin password" onkeydown="if(event.key==='Enter') doLogin()" autofocus />
+    </div>
+    <button class="login-btn" id="login-btn" onclick="doLogin()">Sign In</button>
+    <div class="login-error" id="login-error"></div>
+  </div>
+</div>
+
 <div class="layout">
   <!-- Sidebar -->
   <aside class="sidebar">
@@ -227,6 +275,7 @@
           <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><polyline points="23 4 23 10 17 10"/><polyline points="1 20 1 14 7 14"/><path d="M3.51 9a9 9 0 0 1 14.85-3.36L23 10M1 14l4.64 4.36A9 9 0 0 0 20.49 15"/></svg>
           Refresh
         </button>
+        <button class="logout-btn" onclick="doLogout()" title="Sign out">Sign Out</button>
       </div>
     </div>
 
@@ -298,6 +347,64 @@
   let allReports = [];
   let currentFilter = 'all';
   let currentReport = null;
+  const TOKEN_KEY = 'civicsankalp_admin_token';
+
+  function getToken() { return sessionStorage.getItem(TOKEN_KEY); }
+  function setToken(t) { sessionStorage.setItem(TOKEN_KEY, t); }
+  function clearToken() { sessionStorage.removeItem(TOKEN_KEY); }
+
+  function authHeaders() {
+    const t = getToken();
+    return t ? { 'Authorization': 'Bearer ' + t, 'Content-Type': 'application/json' } : { 'Content-Type': 'application/json' };
+  }
+
+  async function doLogin() {
+    const pw = document.getElementById('login-password').value.trim();
+    const errEl = document.getElementById('login-error');
+    const btn = document.getElementById('login-btn');
+    if (!pw) { errEl.textContent = 'Please enter the admin password.'; return; }
+    btn.disabled = true;
+    btn.textContent = 'Signing in...';
+    errEl.textContent = '';
+    try {
+      const res = await fetch(`${API}/api/admin/login`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ password: pw }),
+      });
+      if (!res.ok) {
+        const d = await res.json().catch(() => ({}));
+        errEl.textContent = d.error || 'Incorrect password. Please try again.';
+        return;
+      }
+      const { token } = await res.json();
+      setToken(token);
+      document.getElementById('login-gate').classList.add('hidden');
+      loadData();
+    } catch(e) {
+      errEl.textContent = 'Connection error. Please try again.';
+    } finally {
+      btn.disabled = false;
+      btn.textContent = 'Sign In';
+    }
+  }
+
+  function doLogout() {
+    clearToken();
+    document.getElementById('login-password').value = '';
+    document.getElementById('login-error').textContent = '';
+    document.getElementById('login-gate').classList.remove('hidden');
+    allReports = [];
+    document.getElementById('reports-tbody').innerHTML = '<tr class="loading-row"><td colspan="7"><div class="spinner"></div></td></tr>';
+  }
+
+  function checkAuth() {
+    if (getToken()) {
+      document.getElementById('login-gate').classList.add('hidden');
+      return true;
+    }
+    return false;
+  }
 
   const STATUS_LABELS = {
     pending: 'Pending', verified: 'Verified', in_progress: 'In Progress',
@@ -510,10 +617,15 @@
     try {
       const res = await fetch(`${API}/api/reports/${currentReport.id}/status`, {
         method: 'PATCH',
-        headers: { 'Content-Type': 'application/json' },
+        headers: authHeaders(),
         body: JSON.stringify({ status: newStatus, note, authorName: 'Municipal Admin' })
       });
       
+      if (res.status === 401) {
+        showToast('Session expired. Please sign in again.', 'error');
+        doLogout();
+        return;
+      }
       if (!res.ok) throw new Error('Update failed');
       
       showToast('Status updated successfully', 'success');
@@ -552,9 +664,11 @@
     return String(str || '').replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;');
   }
 
-  // Auto-refresh every 30 seconds
-  loadData();
-  setInterval(loadData, 30000);
+  // Check auth and auto-refresh
+  if (checkAuth()) {
+    loadData();
+    setInterval(loadData, 30000);
+  }
 </script>
 </body>
 </html>

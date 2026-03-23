@@ -31,6 +31,7 @@ export default function ReportScreen() {
   const [loadingLocation, setLoadingLocation] = useState(false);
   const [locationError, setLocationError] = useState('');
   const [validatingImage, setValidatingImage] = useState(false);
+  const [isEmergency, setIsEmergency] = useState(false);
   const [titleTouched, setTitleTouched] = useState(false);
   const [descTouched, setDescTouched] = useState(false);
 
@@ -210,6 +211,7 @@ export default function ReportScreen() {
         address: address || 'Unknown location',
         imageUris,
         reporterId: userId,
+        isEmergency,
       });
     },
     onSuccess: async (data) => {
@@ -251,7 +253,14 @@ export default function ReportScreen() {
       Alert.alert('Almost there', missing.join('\n'));
       return;
     }
-    submitMutation.mutate();
+    Alert.alert(
+      'Submit Report?',
+      `Submit "${title.trim()}" as a ${isEmergency ? 'URGENT ' : ''}civic issue report?\n\nOnce submitted, it will be reviewed by municipal authorities. You will earn 5 impact points.`,
+      [
+        { text: 'Cancel', style: 'cancel' },
+        { text: 'Submit', onPress: () => submitMutation.mutate() },
+      ]
+    );
   }
 
   return (
@@ -383,6 +392,30 @@ export default function ReportScreen() {
             ) : null}
           </View>
         </View>
+
+        <Pressable
+          style={[styles.emergencyToggle, isEmergency && styles.emergencyToggleActive]}
+          onPress={() => setIsEmergency(prev => !prev)}
+          accessibilityRole="checkbox"
+          accessibilityState={{ checked: isEmergency }}
+        >
+          <MaterialCommunityIcons
+            name={isEmergency ? 'alert-circle' : 'alert-circle-outline'}
+            size={20}
+            color={isEmergency ? '#fff' : colors.error}
+          />
+          <View style={styles.emergencyTextGroup}>
+            <Text style={[styles.emergencyLabel, isEmergency && styles.emergencyLabelActive]}>
+              {isEmergency ? 'Marked as Urgent' : 'Mark as Urgent'}
+            </Text>
+            <Text style={[styles.emergencyNote, isEmergency && styles.emergencyNoteActive]}>
+              For immediate safety hazards needing priority attention
+            </Text>
+          </View>
+          <View style={[styles.emergencyCheck, isEmergency && styles.emergencyCheckActive]}>
+            {isEmergency && <MaterialCommunityIcons name="check" size={12} color="#fff" />}
+          </View>
+        </Pressable>
 
         <Pressable
           testID="submit-report-button"
@@ -628,5 +661,33 @@ const styles = StyleSheet.create({
     color: '#fff',
     fontSize: 16,
     fontFamily: 'Inter_600SemiBold',
+  },
+  emergencyToggle: {
+    flexDirection: 'row', alignItems: 'center', gap: 12,
+    borderRadius: 12, padding: 14, marginBottom: 16,
+    backgroundColor: colors.error + '08',
+    borderWidth: 1.5, borderColor: colors.error + '35',
+  },
+  emergencyToggleActive: {
+    backgroundColor: colors.error,
+    borderColor: colors.error,
+  },
+  emergencyTextGroup: { flex: 1 },
+  emergencyLabel: {
+    fontSize: 14, fontFamily: 'Inter_600SemiBold', color: colors.error,
+  },
+  emergencyLabelActive: { color: '#fff' },
+  emergencyNote: {
+    fontSize: 11, fontFamily: 'Inter_400Regular', color: colors.error + 'AA', marginTop: 2,
+  },
+  emergencyNoteActive: { color: 'rgba(255,255,255,0.75)' },
+  emergencyCheck: {
+    width: 20, height: 20, borderRadius: 10,
+    borderWidth: 1.5, borderColor: colors.error + '60',
+    alignItems: 'center', justifyContent: 'center',
+  },
+  emergencyCheckActive: {
+    backgroundColor: 'rgba(255,255,255,0.25)',
+    borderColor: 'rgba(255,255,255,0.5)',
   },
 });

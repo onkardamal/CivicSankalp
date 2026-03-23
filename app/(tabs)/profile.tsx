@@ -18,31 +18,22 @@ function ProfileStat({ icon, label, value, color }: { icon: string; label: strin
 }
 
 const statStyles = StyleSheet.create({
-  container: {
-    flex: 1,
-    alignItems: 'center',
-    gap: 4,
-  },
-  value: {
-    fontSize: 20,
-    fontFamily: 'Inter_700Bold',
-    color: '#fff',
-  },
-  label: {
-    fontSize: 11,
-    fontFamily: 'Inter_400Regular',
-    color: 'rgba(255,255,255,0.6)',
-  },
+  container: { flex: 1, alignItems: 'center', gap: 4 },
+  value: { fontSize: 20, fontFamily: 'Inter_700Bold', color: '#fff' },
+  label: { fontSize: 11, fontFamily: 'Inter_400Regular', color: 'rgba(255,255,255,0.6)' },
 });
 
-function SettingItem({ icon, label, onPress, danger }: { icon: string; label: string; onPress: () => void; danger?: boolean }) {
+function SettingItem({ icon, label, onPress, danger, value }: { icon: string; label: string; onPress: () => void; danger?: boolean; value?: string }) {
   return (
     <Pressable
       onPress={onPress}
       style={({ pressed }) => [settingStyles.item, pressed && settingStyles.itemPressed]}
     >
       <MaterialCommunityIcons name={icon as any} size={22} color={danger ? colors.error : colors.textSecondary} />
-      <Text style={[settingStyles.label, danger && { color: colors.error }]}>{label}</Text>
+      <View style={settingStyles.content}>
+        <Text style={[settingStyles.label, danger && { color: colors.error }]}>{label}</Text>
+        {value ? <Text style={settingStyles.value}>{value}</Text> : null}
+      </View>
       <Ionicons name="chevron-forward" size={18} color={colors.textTertiary} />
     </Pressable>
   );
@@ -56,23 +47,19 @@ const settingStyles = StyleSheet.create({
     paddingHorizontal: 16,
     gap: 14,
   },
-  itemPressed: {
-    backgroundColor: colors.surfaceSecondary,
-  },
-  label: {
-    flex: 1,
-    fontSize: 15,
-    fontFamily: 'Inter_400Regular',
-    color: colors.text,
-  },
+  itemPressed: { backgroundColor: colors.surfaceSecondary },
+  content: { flex: 1 },
+  label: { fontSize: 15, fontFamily: 'Inter_400Regular', color: colors.text },
+  value: { fontSize: 12, fontFamily: 'Inter_400Regular', color: colors.textSecondary, marginTop: 2 },
 });
 
 export default function ProfileScreen() {
   const insets = useSafeAreaInsets();
-  const { user, updateProfile } = useAuth();
+  const { user, updateProfile, deleteUserAccount } = useAuth();
   const [editing, setEditing] = useState(false);
   const [editName, setEditName] = useState(user?.fullName || '');
   const [editPhone, setEditPhone] = useState(user?.phone || '');
+  const [editWard, setEditWard] = useState(user?.wardNumber || '');
   const webTopInset = Platform.OS === 'web' ? 67 : 0;
 
   const handleSave = async () => {
@@ -80,11 +67,45 @@ export default function ProfileScreen() {
       Alert.alert('Error', 'Name cannot be empty');
       return;
     }
-    await updateProfile({ fullName: editName.trim(), phone: editPhone.trim() });
+    await updateProfile({ fullName: editName.trim(), phone: editPhone.trim(), wardNumber: editWard.trim() || undefined });
     setEditing(false);
     if (Platform.OS !== 'web') {
       Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
     }
+  };
+
+  const handleDeleteAccount = () => {
+    Alert.alert(
+      'Delete Account',
+      'This will permanently delete your account and all your reports. This action cannot be undone.',
+      [
+        { text: 'Cancel', style: 'cancel' },
+        {
+          text: 'Delete Account',
+          style: 'destructive',
+          onPress: () => {
+            Alert.alert(
+              'Are you sure?',
+              'All your data including reports, points, and profile information will be permanently deleted.',
+              [
+                { text: 'Cancel', style: 'cancel' },
+                {
+                  text: 'Yes, Delete Everything',
+                  style: 'destructive',
+                  onPress: async () => {
+                    try {
+                      await deleteUserAccount();
+                    } catch (e) {
+                      Alert.alert('Error', 'Failed to delete account. Please try again.');
+                    }
+                  },
+                },
+              ]
+            );
+          },
+        },
+      ]
+    );
   };
 
   return (
@@ -120,6 +141,13 @@ export default function ProfileScreen() {
               placeholderTextColor="rgba(255,255,255,0.5)"
               keyboardType="phone-pad"
             />
+            <TextInput
+              style={profileStyles.editInput}
+              value={editWard}
+              onChangeText={setEditWard}
+              placeholder="Ward / locality"
+              placeholderTextColor="rgba(255,255,255,0.5)"
+            />
             <View style={profileStyles.editActions}>
               <Pressable style={profileStyles.cancelBtn} onPress={() => setEditing(false)}>
                 <Text style={profileStyles.cancelText}>Cancel</Text>
@@ -132,8 +160,14 @@ export default function ProfileScreen() {
         ) : (
           <>
             <Text style={profileStyles.name}>{user?.fullName || 'Citizen'}</Text>
-            <Text style={profileStyles.phone}>{user?.phone || ''}</Text>
-            <Pressable style={profileStyles.editBadge} onPress={() => setEditing(true)}>
+            {user?.phone ? <Text style={profileStyles.phone}>{user.phone}</Text> : null}
+            {user?.wardNumber ? <Text style={profileStyles.ward}>{user.wardNumber}</Text> : null}
+            <Pressable style={profileStyles.editBadge} onPress={() => {
+              setEditName(user?.fullName || '');
+              setEditPhone(user?.phone || '');
+              setEditWard(user?.wardNumber || '');
+              setEditing(true);
+            }}>
               <MaterialCommunityIcons name="pencil" size={14} color="#fff" />
               <Text style={profileStyles.editText}>Edit Profile</Text>
             </Pressable>
@@ -154,36 +188,68 @@ export default function ProfileScreen() {
         <View style={sectionStyles.card}>
           <SettingItem icon="bell-outline" label="Notifications" onPress={() => Alert.alert('Notifications', 'Push notifications will be available in a future update.')} />
           <View style={sectionStyles.separator} />
-          <SettingItem icon="map-marker-outline" label="Default Location" onPress={() => Alert.alert('Location', 'Location preferences will be available in a future update.')} />
+          <SettingItem
+            icon="shield-check-outline"
+            label="Privacy Policy"
+            onPress={() => Alert.alert(
+              'Privacy & Data Policy',
+              'CivicSankalp collects your name, optional phone number, and GPS coordinates to process civic issue reports.\n\nYour data is stored in a secure, encrypted cloud database hosted in India. It is used only to submit and track reports with municipal authorities.\n\nWe never sell or share your personal data with third parties.\n\nYou can request deletion of your account and all associated data at any time from the "Danger Zone" section below.',
+              [{ text: 'Close' }]
+            )}
+          />
           <View style={sectionStyles.separator} />
-          <SettingItem icon="shield-check-outline" label="Privacy" onPress={() => Alert.alert('Privacy', 'Your data is stored locally on your device.')} />
+          <SettingItem
+            icon="map-marker-outline"
+            label="Ward"
+            value={user?.wardNumber || 'Not set'}
+            onPress={() => {
+              setEditWard(user?.wardNumber || '');
+              setEditing(true);
+            }}
+          />
         </View>
       </View>
 
       <View style={sectionStyles.section}>
         <Text style={sectionStyles.sectionTitle}>About</Text>
         <View style={sectionStyles.card}>
-          <SettingItem icon="information-outline" label="About CivicSankalp" onPress={() => Alert.alert('CivicSankalp', 'A civic issue reporting platform for Indian citizens. Report issues, track progress, and earn impact points for contributing to your community.')} />
+          <SettingItem
+            icon="information-outline"
+            label="About CivicSankalp"
+            onPress={() => Alert.alert('CivicSankalp', 'A civic issue reporting platform for Indian citizens. Report issues, track progress, and earn impact points for contributing to your community.\n\nVersion 1.0.0')}
+          />
           <View style={sectionStyles.separator} />
-          <SettingItem icon="help-circle-outline" label="Help & Support" onPress={() => Alert.alert('Support', 'For help, please reach out to your local municipal office.')} />
-          <View style={sectionStyles.separator} />
-          <SettingItem icon="star-outline" label="Rate the App" onPress={() => Alert.alert('Thank You', 'Rating feature coming soon!')} />
+          <SettingItem
+            icon="help-circle-outline"
+            label="Help & Support"
+            onPress={() => Alert.alert('Support', 'For help, please contact your local municipal office. For app issues, reach out through the feedback section.')}
+          />
         </View>
       </View>
 
-      <Text style={styles.version}>CivicSankalp v1.0.0</Text>
+      <View style={sectionStyles.section}>
+        <Text style={[sectionStyles.sectionTitle, { color: colors.error }]}>Danger Zone</Text>
+        <View style={[sectionStyles.card, sectionStyles.dangerCard]}>
+          <SettingItem
+            icon="delete-forever-outline"
+            label="Delete Account"
+            onPress={handleDeleteAccount}
+            danger
+          />
+        </View>
+        <Text style={sectionStyles.dangerNote}>
+          Deletes your account, all reports, and all personal data permanently.
+        </Text>
+      </View>
+
+      <Text style={styles.version}>CivicSankalp v1.0.0{'\n'}Data stored in secure cloud database</Text>
     </ScrollView>
   );
 }
 
 const styles = StyleSheet.create({
-  container: {
-    flex: 1,
-    backgroundColor: colors.background,
-  },
-  content: {
-    flexGrow: 1,
-  },
+  container: { flex: 1, backgroundColor: colors.background },
+  content: { flexGrow: 1 },
   version: {
     textAlign: 'center',
     fontSize: 12,
@@ -191,6 +257,7 @@ const styles = StyleSheet.create({
     color: colors.textTertiary,
     marginTop: 24,
     marginBottom: 16,
+    lineHeight: 18,
   },
 });
 
@@ -203,115 +270,43 @@ const profileStyles = StyleSheet.create({
     alignItems: 'center',
   },
   avatar: {
-    width: 80,
-    height: 80,
-    borderRadius: 40,
+    width: 80, height: 80, borderRadius: 40,
     backgroundColor: 'rgba(255,255,255,0.2)',
-    alignItems: 'center',
-    justifyContent: 'center',
-    marginBottom: 12,
+    alignItems: 'center', justifyContent: 'center', marginBottom: 12,
   },
-  name: {
-    fontSize: 22,
-    fontFamily: 'Inter_700Bold',
-    color: '#fff',
-  },
-  phone: {
-    fontSize: 14,
-    fontFamily: 'Inter_400Regular',
-    color: 'rgba(255,255,255,0.7)',
-    marginTop: 4,
-  },
+  name: { fontSize: 22, fontFamily: 'Inter_700Bold', color: '#fff' },
+  phone: { fontSize: 14, fontFamily: 'Inter_400Regular', color: 'rgba(255,255,255,0.7)', marginTop: 4 },
+  ward: { fontSize: 12, fontFamily: 'Inter_400Regular', color: 'rgba(255,255,255,0.55)', marginTop: 2 },
   editBadge: {
-    flexDirection: 'row',
-    alignItems: 'center',
+    flexDirection: 'row', alignItems: 'center',
     backgroundColor: 'rgba(255,255,255,0.15)',
-    paddingHorizontal: 12,
-    paddingVertical: 6,
-    borderRadius: 16,
-    gap: 6,
-    marginTop: 10,
+    paddingHorizontal: 12, paddingVertical: 6,
+    borderRadius: 16, gap: 6, marginTop: 10,
   },
-  editText: {
-    fontSize: 12,
-    fontFamily: 'Inter_600SemiBold',
-    color: '#fff',
-  },
-  editForm: {
-    width: '100%',
-    gap: 10,
-    marginTop: 8,
-  },
+  editText: { fontSize: 12, fontFamily: 'Inter_600SemiBold', color: '#fff' },
+  editForm: { width: '100%', gap: 10, marginTop: 8 },
   editInput: {
     backgroundColor: 'rgba(255,255,255,0.15)',
-    borderRadius: 10,
-    paddingHorizontal: 14,
-    paddingVertical: 12,
-    fontSize: 15,
-    color: '#fff',
-    fontFamily: 'Inter_400Regular',
+    borderRadius: 10, paddingHorizontal: 14, paddingVertical: 12,
+    fontSize: 15, color: '#fff', fontFamily: 'Inter_400Regular',
   },
-  editActions: {
-    flexDirection: 'row',
-    gap: 10,
-    justifyContent: 'center',
-    marginTop: 4,
-  },
+  editActions: { flexDirection: 'row', gap: 10, justifyContent: 'center', marginTop: 4 },
   cancelBtn: {
-    paddingHorizontal: 20,
-    paddingVertical: 8,
-    borderRadius: 16,
+    paddingHorizontal: 20, paddingVertical: 8, borderRadius: 16,
     backgroundColor: 'rgba(255,255,255,0.1)',
   },
-  cancelText: {
-    color: 'rgba(255,255,255,0.8)',
-    fontSize: 14,
-    fontFamily: 'Inter_400Regular',
-  },
-  saveBtn: {
-    paddingHorizontal: 20,
-    paddingVertical: 8,
-    borderRadius: 16,
-    backgroundColor: colors.accent,
-  },
-  saveText: {
-    color: '#fff',
-    fontSize: 14,
-    fontFamily: 'Inter_600SemiBold',
-  },
-  statsRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    marginTop: 20,
-    width: '100%',
-  },
-  divider: {
-    width: 1,
-    height: 36,
-    backgroundColor: 'rgba(255,255,255,0.2)',
-  },
+  cancelText: { color: 'rgba(255,255,255,0.8)', fontSize: 14, fontFamily: 'Inter_400Regular' },
+  saveBtn: { paddingHorizontal: 20, paddingVertical: 8, borderRadius: 16, backgroundColor: colors.accent },
+  saveText: { color: '#fff', fontSize: 14, fontFamily: 'Inter_600SemiBold' },
+  statsRow: { flexDirection: 'row', alignItems: 'center', marginTop: 20, width: '100%' },
+  divider: { width: 1, height: 36, backgroundColor: 'rgba(255,255,255,0.2)' },
 });
 
 const sectionStyles = StyleSheet.create({
-  section: {
-    marginTop: 24,
-    paddingHorizontal: 16,
-  },
-  sectionTitle: {
-    fontSize: 16,
-    fontFamily: 'Inter_600SemiBold',
-    color: colors.text,
-    marginBottom: 10,
-    paddingHorizontal: 4,
-  },
-  card: {
-    backgroundColor: colors.surface,
-    borderRadius: 14,
-    overflow: 'hidden',
-  },
-  separator: {
-    height: 1,
-    backgroundColor: colors.borderLight,
-    marginLeft: 52,
-  },
+  section: { marginTop: 24, paddingHorizontal: 16 },
+  sectionTitle: { fontSize: 16, fontFamily: 'Inter_600SemiBold', color: colors.text, marginBottom: 10, paddingHorizontal: 4 },
+  card: { backgroundColor: colors.surface, borderRadius: 14, overflow: 'hidden' },
+  dangerCard: { borderWidth: 1, borderColor: colors.error + '30' },
+  separator: { height: 1, backgroundColor: colors.borderLight, marginLeft: 52 },
+  dangerNote: { fontSize: 12, fontFamily: 'Inter_400Regular', color: colors.textTertiary, marginTop: 8, paddingHorizontal: 4, lineHeight: 17 },
 });

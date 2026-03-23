@@ -1,13 +1,94 @@
-import type { Express } from "express";
+import type { Express, Request, Response, NextFunction } from "express";
 import { createServer, type Server } from "node:http";
-import { randomUUID } from "crypto";
+import { randomUUID, createHmac, timingSafeEqual } from "crypto";
+import rateLimit from "express-rate-limit";
 import { storage } from "./storage";
 
 const POINTS_FOR_REPORT = 5;
 const POINTS_FOR_VERIFIED = 10;
 const POINTS_FOR_RESOLVED = 25;
 
-const STATUS_SEQUENCE = ["pending", "verified", "in_progress", "resolved", "rejected"];
+// ─── Rate Limiters ─────────────────────────────────────────────────────────────
+
+const generalLimiter = rateLimit({
+  windowMs: 15 * 60 * 1000,
+  max: 300,
+  standardHeaders: true,
+  legacyHeaders: false,
+  message: { error: "Too many requests, please try again later." },
+});
+
+const submitLimiter = rateLimit({
+  windowMs: 60 * 60 * 1000,
+  max: 15,
+  standardHeaders: true,
+  legacyHeaders: false,
+  message: { error: "Too many reports submitted. Please try again in an hour." },
+});
+
+const aiLimiter = rateLimit({
+  windowMs: 15 * 60 * 1000,
+  max: 30,
+  standardHeaders: true,
+  legacyHeaders: false,
+  message: { error: "Too many AI requests. Please try again shortly." },
+});
+
+const adminLoginLimiter = rateLimit({
+  windowMs: 15 * 60 * 1000,
+  max: 10,
+  standardHeaders: true,
+  legacyHeaders: false,
+  message: { error: "Too many login attempts. Please try again later." },
+});
+
+// ─── Admin Auth ───────────────────────────────────────────────────────────────
+
+function getAdminToken(): string | null {
+  const pw = process.env.ADMIN_PASSWORD;
+  if (!pw) return null;
+  return createHmac("sha256", process.env.SESSION_SECRET || "civicsankalp-secret-key")
+    .update(pw)
+    .digest("hex");
+}
+
+function requireAdmin(req: Request, res: Response, next: NextFunction) {
+  const auth = req.headers.authorization;
+  if (!auth?.startsWith("Bearer ")) {
+    return res.status(401).json({ error: "Admin authentication required" });
+  }
+  const token = auth.slice(7);
+  const expected = getAdminToken();
+  if (!expected) {
+    return res.status(503).json({ error: "Admin panel not configured. Set ADMIN_PASSWORD environment variable." });
+  }
+  let match = false;
+  try {
+    const tokenBuf = Buffer.from(token);
+    const expectedBuf = Buffer.from(expected);
+    if (tokenBuf.length === expectedBuf.length) {
+      match = timingSafeEqual(tokenBuf, expectedBuf);
+    }
+  } catch {
+    match = false;
+  }
+  if (!match) {
+    return res.status(401).json({ error: "Invalid admin token" });
+  }
+  next();
+}
+
+// ─── Citizen Ownership Check ──────────────────────────────────────────────────
+
+function requireCitizenOwnership(req: Request, res: Response, next: NextFunction) {
+  const userId = req.headers["x-user-id"] as string;
+  if (!userId || userId.trim() !== req.params.id) {
+    return res.status(403).json({ error: "You can only modify your own profile" });
+  }
+  next();
+}
+
+// ─── AI Functions ─────────────────────────────────────────────────────────────
 
 async function analyzeWithAI(title: string, description: string, category: string): Promise<{
   aiSummary: string;
@@ -102,14 +183,47 @@ Respond ONLY with JSON: {"valid": true/false, "reason": "one short sentence"}`
     const parsed = JSON.parse(content);
     return { valid: !!parsed.valid, reason: parsed.reason || "Image validation failed" };
   } catch {
-    return { valid: true, reason: "Could not validate" }; // fail open so network errors don't block submissions
+    return { valid: true, reason: "Could not validate" };
   }
 }
 
+// ─── Validation Helpers ───────────────────────────────────────────────────────
+
+function sanitizeString(s: unknown, maxLen = 500): string {
+  if (typeof s !== "string") return "";
+  return s.trim().slice(0, maxLen);
+}
+
 export async function registerRoutes(app: Express): Promise<Server> {
+  // Apply general rate limiting to all API routes
+  app.use("/api", generalLimiter);
+
+  // ─── Admin Auth Endpoint ────────────────────────────────────────────────────
+
+  app.post("/api/admin/login", adminLoginLimiter, (req: Request, res: Response) => {
+    const { password } = req.body;
+    const adminPassword = process.env.ADMIN_PASSWORD;
+
+    if (!adminPassword) {
+      return res.status(503).json({ error: "Admin panel not configured. Contact your system administrator." });
+    }
+    if (!password || typeof password !== "string") {
+      return res.status(400).json({ error: "Password required" });
+    }
+
+    const provided = password.trim();
+    const isMatch = provided === adminPassword;
+    if (!isMatch) {
+      return res.status(401).json({ error: "Incorrect password" });
+    }
+
+    const token = getAdminToken()!;
+    return res.json({ token });
+  });
+
   // ─── Citizen Profile ───────────────────────────────────────────────────────
 
-  app.get("/api/citizens/:id", async (req, res) => {
+  app.get("/api/citizens/:id", async (req: Request, res: Response) => {
     try {
       const profile = await storage.getCitizenProfile(req.params.id);
       if (!profile) return res.status(404).json({ error: "Profile not found" });
@@ -119,21 +233,33 @@ export async function registerRoutes(app: Express): Promise<Server> {
     }
   });
 
-  app.post("/api/citizens", async (req, res) => {
+  app.post("/api/citizens", async (req: Request, res: Response) => {
     try {
-      const { id, fullName, phone } = req.body;
+      const { id, fullName, phone, wardNumber } = req.body;
       if (!id || !fullName) return res.status(400).json({ error: "id and fullName required" });
-      const profile = await storage.upsertCitizenProfile({ id, fullName: fullName.trim(), phone: phone || "" });
+      if (typeof id !== "string" || id.length > 100) return res.status(400).json({ error: "Invalid id" });
+      const profile = await storage.upsertCitizenProfile({
+        id: id.trim(),
+        fullName: sanitizeString(fullName, 100),
+        phone: sanitizeString(phone, 20),
+        wardNumber: wardNumber ? sanitizeString(wardNumber, 50) : undefined,
+      });
       res.json(profile);
     } catch (e: any) {
       res.status(500).json({ error: e.message });
     }
   });
 
-  app.patch("/api/citizens/:id", async (req, res) => {
+  app.patch("/api/citizens/:id", requireCitizenOwnership, async (req: Request, res: Response) => {
     try {
-      const updates = req.body;
+      const updates = { ...req.body };
       delete updates.id;
+      delete updates.impactPoints;
+      delete updates.totalReports;
+      delete updates.resolvedReports;
+      if (updates.fullName) updates.fullName = sanitizeString(updates.fullName, 100);
+      if (updates.phone) updates.phone = sanitizeString(updates.phone, 20);
+      if (updates.wardNumber) updates.wardNumber = sanitizeString(updates.wardNumber, 50);
       const profile = await storage.updateCitizenProfile(req.params.id, updates);
       res.json(profile);
     } catch (e: any) {
@@ -141,12 +267,24 @@ export async function registerRoutes(app: Express): Promise<Server> {
     }
   });
 
+  app.delete("/api/citizens/:id", requireCitizenOwnership, async (req: Request, res: Response) => {
+    try {
+      await storage.deleteCitizenProfile(req.params.id);
+      res.json({ success: true });
+    } catch (e: any) {
+      res.status(500).json({ error: e.message });
+    }
+  });
+
   // ─── Image Validation ──────────────────────────────────────────────────────
 
-  app.post("/api/validate-image", async (req, res) => {
+  app.post("/api/validate-image", aiLimiter, async (req: Request, res: Response) => {
     try {
       const { imageBase64, mimeType } = req.body;
       if (!imageBase64) return res.status(400).json({ error: "imageBase64 required" });
+      if (typeof imageBase64 !== "string" || imageBase64.length > 5_000_000) {
+        return res.status(400).json({ error: "Image too large or invalid" });
+      }
       const result = await validateImageWithAI(imageBase64, mimeType || "image/jpeg");
       res.json(result);
     } catch (e: any) {
@@ -156,7 +294,7 @@ export async function registerRoutes(app: Express): Promise<Server> {
 
   // ─── Reports ───────────────────────────────────────────────────────────────
 
-  app.get("/api/reports", async (req, res) => {
+  app.get("/api/reports", async (req: Request, res: Response) => {
     try {
       const all = await storage.getAllReports();
       res.json(all);
@@ -165,7 +303,7 @@ export async function registerRoutes(app: Express): Promise<Server> {
     }
   });
 
-  app.get("/api/reports/mine", async (req, res) => {
+  app.get("/api/reports/mine", async (req: Request, res: Response) => {
     try {
       const reporterId = req.query.reporterId as string;
       if (!reporterId) return res.status(400).json({ error: "reporterId required" });
@@ -176,7 +314,7 @@ export async function registerRoutes(app: Express): Promise<Server> {
     }
   });
 
-  app.get("/api/reports/:id", async (req, res) => {
+  app.get("/api/reports/:id", async (req: Request, res: Response) => {
     try {
       const report = await storage.getReportById(req.params.id);
       if (!report) return res.status(404).json({ error: "Report not found" });
@@ -186,11 +324,29 @@ export async function registerRoutes(app: Express): Promise<Server> {
     }
   });
 
-  app.post("/api/reports", async (req, res) => {
+  app.post("/api/reports", submitLimiter, async (req: Request, res: Response) => {
     try {
-      const { title, description, category, latitude, longitude, address, imageUris, reporterId } = req.body;
+      const { title, description, category, latitude, longitude, address, imageUris, reporterId, isEmergency } = req.body;
+
+      // Validation
       if (!title || !description || !category || latitude == null || longitude == null || !reporterId) {
-        return res.status(400).json({ error: "Missing required fields" });
+        return res.status(400).json({ error: "Missing required fields: title, description, category, latitude, longitude, reporterId" });
+      }
+      if (typeof title !== "string" || title.trim().length < 5) {
+        return res.status(400).json({ error: "Title must be at least 5 characters" });
+      }
+      if (typeof description !== "string" || description.trim().length < 10) {
+        return res.status(400).json({ error: "Description must be at least 10 characters" });
+      }
+      const validCategories = ["road", "waste", "water", "electricity", "drainage", "public_safety", "other"];
+      if (!validCategories.includes(category)) {
+        return res.status(400).json({ error: "Invalid category" });
+      }
+      if (typeof latitude !== "number" || typeof longitude !== "number") {
+        return res.status(400).json({ error: "latitude and longitude must be numbers" });
+      }
+      if (latitude < -90 || latitude > 90 || longitude < -180 || longitude > 180) {
+        return res.status(400).json({ error: "Invalid coordinates" });
       }
 
       const citizenProfile = await storage.getCitizenProfile(reporterId);
@@ -199,16 +355,17 @@ export async function registerRoutes(app: Express): Promise<Server> {
       const id = randomUUID();
       const report = await storage.createReport({
         id,
-        title: title.trim(),
-        description: description.trim(),
+        title: sanitizeString(title, 200),
+        description: sanitizeString(description, 2000),
         category,
         priority: 5,
         latitude,
         longitude,
-        address: address || "Unknown location",
-        imageUris: imageUris || [],
+        address: sanitizeString(address || "Unknown location", 500),
+        imageUris: Array.isArray(imageUris) ? imageUris.slice(0, 5) : [],
         reporterId,
         reporterName: citizenProfile.fullName,
+        isEmergency: isEmergency === true,
       });
 
       await storage.createStatusUpdate({
@@ -240,7 +397,43 @@ export async function registerRoutes(app: Express): Promise<Server> {
     }
   });
 
-  app.delete("/api/reports/:id", async (req, res) => {
+  // Citizen withdraw: delete own pending report within 24h
+  app.delete("/api/reports/:id/withdraw", async (req: Request, res: Response) => {
+    try {
+      const userId = req.headers["x-user-id"] as string;
+      if (!userId) return res.status(403).json({ error: "X-User-Id header required" });
+
+      const report = await storage.getReportById(req.params.id);
+      if (!report) return res.status(404).json({ error: "Report not found" });
+      if (report.reporterId !== userId) {
+        return res.status(403).json({ error: "You can only withdraw your own reports" });
+      }
+      if (report.status !== "pending") {
+        return res.status(400).json({ error: "Only pending reports can be withdrawn" });
+      }
+      const ageMs = Date.now() - new Date(report.createdAt).getTime();
+      if (ageMs > 24 * 60 * 60 * 1000) {
+        return res.status(400).json({ error: "Reports can only be withdrawn within 24 hours of submission" });
+      }
+
+      // Reverse the points awarded on submission
+      const citizen = await storage.getCitizenProfile(userId);
+      if (citizen) {
+        await storage.updateCitizenProfile(userId, {
+          impactPoints: Math.max(0, citizen.impactPoints - POINTS_FOR_REPORT),
+          totalReports: Math.max(0, citizen.totalReports - 1),
+        });
+      }
+
+      await storage.deleteReport(req.params.id);
+      res.json({ success: true });
+    } catch (e: any) {
+      res.status(500).json({ error: e.message });
+    }
+  });
+
+  // Admin delete report
+  app.delete("/api/reports/:id", requireAdmin, async (req: Request, res: Response) => {
     try {
       await storage.deleteReport(req.params.id);
       res.json({ success: true });
@@ -251,7 +444,7 @@ export async function registerRoutes(app: Express): Promise<Server> {
 
   // ─── Status Updates ────────────────────────────────────────────────────────
 
-  app.get("/api/reports/:id/updates", async (req, res) => {
+  app.get("/api/reports/:id/updates", async (req: Request, res: Response) => {
     try {
       const updates = await storage.getStatusUpdates(req.params.id);
       res.json(updates);
@@ -261,10 +454,14 @@ export async function registerRoutes(app: Express): Promise<Server> {
   });
 
   // Admin: update report status
-  app.patch("/api/reports/:id/status", async (req, res) => {
+  app.patch("/api/reports/:id/status", requireAdmin, async (req: Request, res: Response) => {
     try {
       const { status, note, authorName } = req.body;
       if (!status) return res.status(400).json({ error: "status required" });
+      const validStatuses = ["pending", "verified", "in_progress", "resolved", "rejected"];
+      if (!validStatuses.includes(status)) {
+        return res.status(400).json({ error: "Invalid status" });
+      }
 
       const report = await storage.getReportById(req.params.id);
       if (!report) return res.status(404).json({ error: "Report not found" });
@@ -277,12 +474,11 @@ export async function registerRoutes(app: Express): Promise<Server> {
         reportId: req.params.id,
         oldStatus: report.status,
         newStatus: status,
-        note: note || `Status updated to ${status}`,
-        authorName: authorName || "Municipal Admin",
+        note: sanitizeString(note || `Status updated to ${status}`, 1000),
+        authorName: sanitizeString(authorName || "Municipal Admin", 100),
         isAdminUpdate: true,
       });
 
-      // Award additional points for status changes
       const citizen = await storage.getCitizenProfile(report.reporterId);
       if (citizen) {
         let bonusPoints = 0;
@@ -304,7 +500,7 @@ export async function registerRoutes(app: Express): Promise<Server> {
 
   // ─── Leaderboard ───────────────────────────────────────────────────────────
 
-  app.get("/api/leaderboard", async (req, res) => {
+  app.get("/api/leaderboard", async (req: Request, res: Response) => {
     try {
       const leaders = await storage.getLeaderboard();
       const withRanks = leaders.map((entry, idx) => ({ ...entry, rank: idx + 1 }));
@@ -314,20 +510,31 @@ export async function registerRoutes(app: Express): Promise<Server> {
     }
   });
 
-  // ─── Stats (admin dashboard) ───────────────────────────────────────────────
+  // ─── Stats ─────────────────────────────────────────────────────────────────
 
-  app.get("/api/stats", async (req, res) => {
+  app.get("/api/stats", async (req: Request, res: Response) => {
     try {
       const all = await storage.getAllReports();
-      const stats = {
+      const resolved = all.filter(r => r.status === "resolved");
+      const resolutionTimes = resolved
+        .filter(r => r.resolvedAt && r.createdAt)
+        .map(r => new Date(r.resolvedAt!).getTime() - new Date(r.createdAt).getTime());
+      const avgResolutionDays = resolutionTimes.length > 0
+        ? Math.round(resolutionTimes.reduce((a, b) => a + b, 0) / resolutionTimes.length / (1000 * 60 * 60 * 24))
+        : null;
+      const actionedCount = all.filter(r => r.status !== "pending").length;
+      const responseRate = all.length > 0 ? Math.round((actionedCount / all.length) * 100) : 0;
+
+      res.json({
         total: all.length,
         pending: all.filter(r => r.status === "pending").length,
         verified: all.filter(r => r.status === "verified").length,
         in_progress: all.filter(r => r.status === "in_progress").length,
-        resolved: all.filter(r => r.status === "resolved").length,
+        resolved: resolved.length,
         rejected: all.filter(r => r.status === "rejected").length,
-      };
-      res.json(stats);
+        avgResolutionDays,
+        responseRate,
+      });
     } catch (e: any) {
       res.status(500).json({ error: e.message });
     }
@@ -335,7 +542,7 @@ export async function registerRoutes(app: Express): Promise<Server> {
 
   // ─── Admin Panel ────────────────────────────────────────────────────────────
 
-  app.get("/admin", (req, res) => {
+  app.get("/admin", (req: Request, res: Response) => {
     res.sendFile("admin.html", { root: "./server/templates" });
   });
 

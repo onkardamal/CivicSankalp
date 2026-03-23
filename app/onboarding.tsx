@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { View, Text, StyleSheet, TextInput, Pressable, Platform, KeyboardAvoidingView } from 'react-native';
+import { View, Text, StyleSheet, TextInput, Pressable, Platform, KeyboardAvoidingView, ScrollView, Alert } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { MaterialCommunityIcons } from '@expo/vector-icons';
 import { LinearGradient } from 'expo-linear-gradient';
@@ -14,18 +14,26 @@ export default function OnboardingScreen() {
   const { login } = useAuth();
   const [name, setName] = useState('');
   const [phone, setPhone] = useState('');
+  const [ward, setWard] = useState('');
+  const [consented, setConsented] = useState(false);
   const [loading, setLoading] = useState(false);
   const qc = useQueryClient();
   const webTopInset = Platform.OS === 'web' ? 67 : 0;
 
+  const canSubmit = name.trim().length > 0 && consented;
+
   const handleStart = async () => {
     if (!name.trim()) return;
+    if (!consented) {
+      Alert.alert('Consent Required', 'Please agree to the terms before continuing.');
+      return;
+    }
     setLoading(true);
     try {
       if (Platform.OS !== 'web') {
         Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
       }
-      await login(name.trim(), phone.trim());
+      await login(name.trim(), phone.trim(), ward.trim());
       qc.invalidateQueries();
       router.replace('/(tabs)');
     } catch (e) {
@@ -36,15 +44,13 @@ export default function OnboardingScreen() {
   };
 
   return (
-    <LinearGradient
-      colors={[colors.primary, colors.primaryDark]}
-      style={styles.container}
-    >
-      <KeyboardAvoidingView
-        style={styles.keyboardView}
-        behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
-      >
-        <View style={[styles.content, { paddingTop: (insets.top || webTopInset) + 60 }]}>
+    <LinearGradient colors={[colors.primary, colors.primaryDark]} style={styles.container}>
+      <KeyboardAvoidingView style={styles.keyboardView} behavior={Platform.OS === 'ios' ? 'padding' : 'height'}>
+        <ScrollView
+          contentContainerStyle={[styles.content, { paddingTop: (insets.top || webTopInset) + 40 }]}
+          keyboardShouldPersistTaps="handled"
+          showsVerticalScrollIndicator={false}
+        >
           <View style={styles.iconCircle}>
             <MaterialCommunityIcons name="bullhorn-variant" size={44} color={colors.accent} />
           </View>
@@ -69,139 +75,147 @@ export default function OnboardingScreen() {
           <View style={styles.form}>
             <TextInput
               style={styles.input}
-              placeholder="Your full name"
+              placeholder="Your full name *"
               placeholderTextColor="rgba(255,255,255,0.4)"
               value={name}
               onChangeText={setName}
             />
+            <View style={styles.inputGroup}>
+              <TextInput
+                style={styles.input}
+                placeholder="Phone number (optional)"
+                placeholderTextColor="rgba(255,255,255,0.4)"
+                value={phone}
+                onChangeText={setPhone}
+                keyboardType="phone-pad"
+              />
+              <Text style={styles.inputNote}>Used only for status update notifications. We do not share your number.</Text>
+            </View>
             <TextInput
               style={styles.input}
-              placeholder="Phone number (optional)"
+              placeholder="Ward / locality (optional)"
               placeholderTextColor="rgba(255,255,255,0.4)"
-              value={phone}
-              onChangeText={setPhone}
-              keyboardType="phone-pad"
+              value={ward}
+              onChangeText={setWard}
             />
+
+            <Pressable
+              style={styles.consentRow}
+              onPress={() => setConsented(prev => !prev)}
+              accessibilityRole="checkbox"
+              accessibilityState={{ checked: consented }}
+            >
+              <View style={[styles.checkbox, consented && styles.checkboxChecked]}>
+                {consented && <MaterialCommunityIcons name="check" size={14} color="#fff" />}
+              </View>
+              <Text style={styles.consentText}>
+                I agree to CivicSankalp's{' '}
+                <Text style={styles.consentLink} onPress={() => Alert.alert(
+                  'Terms & Privacy',
+                  'CivicSankalp collects your name, optional phone number, and GPS location to submit civic issue reports to municipal authorities.\n\nYour data is stored securely in an encrypted cloud database. We do not sell or share your personal information with third parties.\n\nYou may request deletion of your account and all associated data at any time from your Profile settings.\n\nBy using this app you agree to report genuine civic issues only. False or malicious reports may be removed.',
+                  [{ text: 'Close' }]
+                )}>Terms & Privacy Policy</Text>
+              </Text>
+            </Pressable>
 
             <Pressable
               testID="get-started-button"
               accessibilityRole="button"
               style={({ pressed }) => [
                 styles.startButton,
-                !name.trim() && styles.startDisabled,
-                pressed && name.trim() && styles.startPressed,
+                !canSubmit && styles.startDisabled,
+                pressed && canSubmit && styles.startPressed,
               ]}
               onPress={handleStart}
-              disabled={!name.trim() || loading}
+              disabled={!canSubmit || loading}
             >
-              <Text style={styles.startText}>Get Started</Text>
+              <Text style={styles.startText}>{loading ? 'Setting up...' : 'Get Started'}</Text>
               <MaterialCommunityIcons name="arrow-right" size={20} color="#fff" />
             </Pressable>
           </View>
-        </View>
 
-        <Text style={[styles.footer, { paddingBottom: (insets.bottom || (Platform.OS === 'web' ? 34 : 0)) + 16 }]}>
-          By continuing, you agree to help make your city better
-        </Text>
+          <Text style={[styles.footer, { paddingBottom: (insets.bottom || (Platform.OS === 'web' ? 34 : 0)) + 24 }]}>
+            Your data is stored in a secure cloud database and used only to process civic reports.
+          </Text>
+        </ScrollView>
       </KeyboardAvoidingView>
     </LinearGradient>
   );
 }
 
 const styles = StyleSheet.create({
-  container: {
-    flex: 1,
-  },
-  keyboardView: {
-    flex: 1,
-  },
+  container: { flex: 1 },
+  keyboardView: { flex: 1 },
   content: {
-    flex: 1,
-    paddingHorizontal: 32,
+    paddingHorizontal: 28,
     alignItems: 'center',
+    paddingBottom: 24,
   },
   iconCircle: {
-    width: 88,
-    height: 88,
-    borderRadius: 44,
+    width: 88, height: 88, borderRadius: 44,
     backgroundColor: 'rgba(255,255,255,0.1)',
-    alignItems: 'center',
-    justifyContent: 'center',
+    alignItems: 'center', justifyContent: 'center',
     marginBottom: 20,
   },
-  appName: {
-    fontSize: 32,
-    fontFamily: 'Inter_700Bold',
-    color: '#fff',
-    marginBottom: 6,
-  },
-  tagline: {
-    fontSize: 15,
-    fontFamily: 'Inter_400Regular',
-    color: 'rgba(255,255,255,0.6)',
-    marginBottom: 32,
-  },
-  features: {
-    width: '100%',
-    gap: 14,
-    marginBottom: 36,
-  },
-  featureRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 14,
-  },
-  featureText: {
-    fontSize: 14,
-    fontFamily: 'Inter_400Regular',
-    color: 'rgba(255,255,255,0.8)',
-  },
-  form: {
-    width: '100%',
-    gap: 12,
-  },
+  appName: { fontSize: 32, fontFamily: 'Inter_700Bold', color: '#fff', marginBottom: 6 },
+  tagline: { fontSize: 15, fontFamily: 'Inter_400Regular', color: 'rgba(255,255,255,0.6)', marginBottom: 28 },
+  features: { width: '100%', gap: 12, marginBottom: 28 },
+  featureRow: { flexDirection: 'row', alignItems: 'center', gap: 14 },
+  featureText: { fontSize: 14, fontFamily: 'Inter_400Regular', color: 'rgba(255,255,255,0.8)' },
+  form: { width: '100%', gap: 12 },
+  inputGroup: { gap: 4 },
   input: {
     backgroundColor: 'rgba(255,255,255,0.1)',
     borderRadius: 12,
-    paddingHorizontal: 18,
-    paddingVertical: 16,
-    fontSize: 16,
-    fontFamily: 'Inter_400Regular',
+    paddingHorizontal: 18, paddingVertical: 16,
+    fontSize: 16, fontFamily: 'Inter_400Regular',
     color: '#fff',
-    borderWidth: 1,
-    borderColor: 'rgba(255,255,255,0.15)',
+    borderWidth: 1, borderColor: 'rgba(255,255,255,0.15)',
+  },
+  inputNote: {
+    fontSize: 11, fontFamily: 'Inter_400Regular',
+    color: 'rgba(255,255,255,0.45)',
+    paddingHorizontal: 4,
+  },
+  consentRow: {
+    flexDirection: 'row', alignItems: 'flex-start', gap: 12,
+    backgroundColor: 'rgba(255,255,255,0.07)',
+    borderRadius: 12, padding: 14,
+    borderWidth: 1, borderColor: 'rgba(255,255,255,0.12)',
+  },
+  checkbox: {
+    width: 20, height: 20, borderRadius: 5,
+    borderWidth: 1.5, borderColor: 'rgba(255,255,255,0.5)',
+    alignItems: 'center', justifyContent: 'center',
+    flexShrink: 0, marginTop: 1,
+  },
+  checkboxChecked: {
+    backgroundColor: colors.accent,
+    borderColor: colors.accent,
+  },
+  consentText: {
+    flex: 1, fontSize: 13, fontFamily: 'Inter_400Regular',
+    color: 'rgba(255,255,255,0.75)', lineHeight: 19,
+  },
+  consentLink: {
+    color: colors.accentLight,
+    fontFamily: 'Inter_600SemiBold',
+    textDecorationLine: 'underline',
   },
   startButton: {
     backgroundColor: colors.accent,
-    borderRadius: 14,
-    paddingVertical: 16,
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'center',
-    gap: 8,
-    marginTop: 8,
+    borderRadius: 14, paddingVertical: 16,
+    flexDirection: 'row', alignItems: 'center', justifyContent: 'center',
+    gap: 8, marginTop: 4,
     shadowColor: colors.accent,
     shadowOffset: { width: 0, height: 4 },
-    shadowOpacity: 0.4,
-    shadowRadius: 8,
-    elevation: 4,
+    shadowOpacity: 0.4, shadowRadius: 8, elevation: 4,
   },
-  startDisabled: {
-    opacity: 0.5,
-  },
-  startPressed: {
-    transform: [{ scale: 0.98 }],
-  },
-  startText: {
-    color: '#fff',
-    fontSize: 17,
-    fontFamily: 'Inter_600SemiBold',
-  },
+  startDisabled: { opacity: 0.45 },
+  startPressed: { transform: [{ scale: 0.98 }] },
+  startText: { color: '#fff', fontSize: 17, fontFamily: 'Inter_600SemiBold' },
   footer: {
-    textAlign: 'center',
-    fontSize: 12,
-    fontFamily: 'Inter_400Regular',
-    color: 'rgba(255,255,255,0.4)',
-    paddingHorizontal: 32,
+    textAlign: 'center', fontSize: 11, fontFamily: 'Inter_400Regular',
+    color: 'rgba(255,255,255,0.35)', paddingHorizontal: 16, marginTop: 20, lineHeight: 17,
   },
 });
