@@ -8,14 +8,14 @@ A fully-functional civic issue reporting platform for Indian citizens. Citizens 
 - **Backend**: Express.js (TypeScript) API server on port 5000
 - **Database**: PostgreSQL via Drizzle ORM (Replit built-in PostgreSQL)
 - **AI**: OpenAI integration for smart issue analysis and priority scoring (background processing)
-- **Image storage**: Filesystem (`./uploads/`) served via `/api/images/:filename`
+- **Image storage**: Replit Object Storage (bucket: `DEFAULT_OBJECT_STORAGE_BUCKET_ID`), served via `/api/images/:filename` proxy endpoint
 
 ## Key Features
 
 ### Citizen App (Expo)
 - Onboarding flow with name + phone (stored to cloud DB)
 - Home feed showing all community reports from the database
-- Report submission with GPS location, category picker, photo upload (server-side filesystem storage), and AI analysis
+- Report submission with GPS location, category picker, photo upload (Replit Object Storage), and AI analysis
 - Community "Me Too" upvote button on every report card and detail view
 - Follow-up comments / discussion thread on every report
 - Citizen resolution confirmation: reporter can confirm or dispute a resolved report
@@ -53,7 +53,7 @@ A fully-functional civic issue reporting platform for Indian citizens. Citizens 
 | POST | /api/reports/:id/feedback | Citizen resolution feedback (confirmed/disputed) |
 | GET | /api/reports/:id/comments | Get discussion comments |
 | POST | /api/reports/:id/comments | Post a comment |
-| POST | /api/upload-image | Upload image (base64 → filesystem) |
+| POST | /api/upload-image | Upload image (base64 → Replit Object Storage), returns absolute HTTPS URL |
 | GET | /api/images/:filename | Serve uploaded image |
 | GET | /api/citizens/:id | Get citizen profile |
 | POST | /api/citizens | Create/update profile |
@@ -79,7 +79,9 @@ A fully-functional civic issue reporting platform for Indian citizens. Citizens 
 
 ## Image Storage
 
-Images are stored in `./uploads/` directory at the project root. The upload endpoint accepts base64-encoded images, saves them as UUID-named files, and returns a relative `/api/images/filename` URL. Client-side code uses `getApiUrl()` to construct the full URL for display. Old `file://` or `content://` local URIs show a "Photo unavailable" placeholder.
+Images are stored in Replit Object Storage under the `public/` prefix (bucket ID in `DEFAULT_OBJECT_STORAGE_BUCKET_ID` env var). The upload endpoint accepts base64-encoded images, saves them with UUID filenames to object storage, and returns an absolute HTTPS URL (`{origin}/api/images/{filename}`). The URL is derived from the incoming request headers (`x-forwarded-proto` + `x-forwarded-host`) so it works correctly in any deployment environment. The `/api/images/:filename` endpoint proxies downloads from object storage.
+
+Client-side `resolveImageUri()` passes through absolute `https://` URLs unchanged, and converts legacy relative `/api/images/` paths to full URLs using `getApiUrl()`. Old `file://` or `content://` local URIs (pre-object-storage) show an icon + "Photo unavailable" placeholder text.
 
 ## Development
 

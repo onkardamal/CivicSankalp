@@ -116,6 +116,7 @@ export default function ReportCard({ report, onPress }: { report: Report; onPres
             ) : (
               <View key={i} style={[styles.thumbnail, styles.thumbnailPlaceholder]}>
                 <MaterialCommunityIcons name="image-off-outline" size={20} color={colors.textTertiary} />
+                <Text style={styles.thumbnailPlaceholderText}>Photo unavailable</Text>
               </View>
             );
           })}
@@ -246,6 +247,13 @@ const styles = StyleSheet.create({
   thumbnailPlaceholder: {
     alignItems: 'center',
     justifyContent: 'center',
+    gap: 2,
+  },
+  thumbnailPlaceholderText: {
+    fontSize: 8,
+    color: colors.textTertiary,
+    textAlign: 'center',
+    paddingHorizontal: 2,
   },
   moreImages: {
     width: 72,
