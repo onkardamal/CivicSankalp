@@ -1,18 +1,47 @@
-import React from 'react';
-import { View, Text, StyleSheet, ScrollView, Platform } from 'react-native';
+import React, { useState } from 'react';
+import { View, Text, StyleSheet, ScrollView, Platform, Pressable, TextInput, KeyboardAvoidingView } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { MaterialCommunityIcons } from '@expo/vector-icons';
 import { useLocalSearchParams, router } from 'expo-router';
-import { useQuery, useQueryClient } from '@tanstack/react-query';
+import { useQuery, useQueryClient, useMutation } from '@tanstack/react-query';
+import * as Haptics from 'expo-haptics';
 import colors, { shadows } from '@/constants/colors';
-import { getReportById, getStatusUpdates } from '@/lib/data-store';
+import { getReportById, getStatusUpdates, upvoteReport, submitCitizenFeedback, getComments, postComment } from '@/lib/data-store';
+import { ReportComment } from '@/lib/types';
 import { getCategoryInfo, STATUS_LABELS } from '@/constants/categories';
+import { getApiUrl } from '@/lib/query-client';
 import StatusBadge from '@/components/StatusBadge';
 import CategoryIcon from '@/components/CategoryIcon';
 import StatusTimeline from '@/components/StatusTimeline';
 import { Image } from 'expo-image';
 import { useAuth } from '@/lib/auth-context';
 import { WithdrawButton } from '@/app/(tabs)/my-reports';
+
+function resolveImageUri(uri: string): string | null {
+  if (!uri) return null;
+  if (uri.startsWith('http://') || uri.startsWith('https://')) return uri;
+  if (uri.startsWith('/api/images/')) {
+    try {
+      const base = getApiUrl().replace(/\/$/, '');
+      return `${base}${uri}`;
+    } catch {
+      return null;
+    }
+  }
+  return null;
+}
+
+function timeAgo(dateStr: string): string {
+  const diff = Date.now() - new Date(dateStr).getTime();
+  const mins = Math.floor(diff / 60000);
+  if (mins < 1) return 'Just now';
+  if (mins < 60) return `${mins}m ago`;
+  const hours = Math.floor(mins / 60);
+  if (hours < 24) return `${hours}h ago`;
+  const days = Math.floor(hours / 24);
+  if (days < 30) return `${days}d ago`;
+  return `${Math.floor(days / 30)}mo ago`;
+}
 
 function formatDate(dateStr: string): string {
   return new Date(dateStr).toLocaleDateString('en-IN', {
@@ -58,6 +87,62 @@ export default function ReportDetailScreen() {
     queryFn: () => getStatusUpdates(id),
     enabled: !!id,
     staleTime: 0,
+  });
+
+  const [localUpvoteCount, setLocalUpvoteCount] = useState<number | null>(null);
+  const [localUpvoted, setLocalUpvoted] = useState<boolean | null>(null);
+  const [commentText, setCommentText] = useState('');
+  const [feedbackNote, setFeedbackNote] = useState('');
+  const [showDisputeNote, setShowDisputeNote] = useState(false);
+
+  const { data: comments = [] } = useQuery({
+    queryKey: ['comments', id],
+    queryFn: () => getComments(id),
+    enabled: !!id,
+  });
+
+  const upvoteCount = localUpvoteCount ?? (report?.upvoteCount ?? 0);
+  const upvoted = localUpvoted ?? (user?.id ? (report?.upvotedBy ?? []).includes(user.id) : false);
+
+  const upvoteMutation = useMutation({
+    mutationFn: () => upvoteReport(id, user!.id),
+    onMutate: () => {
+      setLocalUpvoted(!upvoted);
+      setLocalUpvoteCount(upvoted ? Math.max(0, upvoteCount - 1) : upvoteCount + 1);
+    },
+    onSuccess: (data) => {
+      setLocalUpvoteCount(data.upvoteCount);
+      setLocalUpvoted(data.upvoted);
+      qc.invalidateQueries({ queryKey: ['/api/reports'] });
+    },
+    onError: () => {
+      setLocalUpvoted(null);
+      setLocalUpvoteCount(null);
+    },
+  });
+
+  const handleUpvote = () => {
+    if (!user?.id) return;
+    if (Platform.OS !== 'web') Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium);
+    upvoteMutation.mutate();
+  };
+
+  const feedbackMutation = useMutation({
+    mutationFn: ({ feedback, note }: { feedback: 'confirmed' | 'disputed'; note?: string }) =>
+      submitCitizenFeedback(id, user!.id, feedback, note),
+    onSuccess: () => {
+      qc.invalidateQueries({ queryKey: ['report', id] });
+      setShowDisputeNote(false);
+      setFeedbackNote('');
+    },
+  });
+
+  const commentMutation = useMutation({
+    mutationFn: (body: string) => postComment(id, user!.id, body),
+    onSuccess: () => {
+      qc.invalidateQueries({ queryKey: ['comments', id] });
+      setCommentText('');
+    },
   });
 
   if (!report) {
@@ -108,6 +193,27 @@ export default function ReportDetailScreen() {
         <Text style={detailStyles.categoryLabel}>{catInfo.label}</Text>
         <Text style={detailStyles.dot}>  ·  </Text>
         <Text style={detailStyles.dateLabel}>{formatDate(report.createdAt)}</Text>
+        <View style={{ flex: 1 }} />
+        {user?.id && (
+          <Pressable
+            onPress={handleUpvote}
+            style={({ pressed }) => [
+              detailStyles.upvoteBtn,
+              upvoted && detailStyles.upvoteBtnActive,
+              pressed && { opacity: 0.7 },
+            ]}
+            hitSlop={8}
+          >
+            <MaterialCommunityIcons
+              name={upvoted ? "thumb-up" : "thumb-up-outline"}
+              size={16}
+              color={upvoted ? colors.primary : colors.textSecondary}
+            />
+            <Text style={[detailStyles.upvoteCount, upvoted && detailStyles.upvoteCountActive]}>
+              {upvoteCount > 0 ? upvoteCount : 'Me too'}
+            </Text>
+          </Pressable>
+        )}
       </View>
 
       {(report.aiSummary || (report.aiTags && report.aiTags.length > 0)) && (
@@ -140,9 +246,17 @@ export default function ReportDetailScreen() {
         <View style={detailStyles.imageSection}>
           <Text style={detailStyles.sectionTitle}>Photos</Text>
           <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={detailStyles.imageScroll}>
-            {report.imageUris.map((uri, i) => (
-              <Image key={i} source={{ uri }} style={detailStyles.image} contentFit="cover" />
-            ))}
+            {report.imageUris.map((uri, i) => {
+              const resolved = resolveImageUri(uri);
+              return resolved ? (
+                <Image key={i} source={{ uri: resolved }} style={detailStyles.image} contentFit="cover" />
+              ) : (
+                <View key={i} style={[detailStyles.image, detailStyles.imagePlaceholder]}>
+                  <MaterialCommunityIcons name="image-off-outline" size={28} color={colors.textTertiary} />
+                  <Text style={detailStyles.imagePlaceholderText}>Photo unavailable</Text>
+                </View>
+              );
+            })}
           </ScrollView>
         </View>
       )}
@@ -185,11 +299,123 @@ export default function ReportDetailScreen() {
         </View>
       )}
 
+      {isOwner && user?.id && report.status === 'resolved' && (
+        <View style={detailStyles.feedbackSection}>
+          <Text style={detailStyles.sectionTitle}>Was this resolved?</Text>
+          {report.citizenFeedback ? (
+            <View style={[detailStyles.feedbackCard, report.citizenFeedback === 'confirmed' ? detailStyles.feedbackConfirmed : detailStyles.feedbackDisputed]}>
+              <View style={detailStyles.feedbackResultRow}>
+                <MaterialCommunityIcons
+                  name={report.citizenFeedback === 'confirmed' ? 'check-circle' : 'alert-circle'}
+                  size={20}
+                  color={report.citizenFeedback === 'confirmed' ? colors.success : colors.error}
+                />
+                <Text style={[detailStyles.feedbackLabel, { color: report.citizenFeedback === 'confirmed' ? colors.success : colors.error }]}>
+                  {report.citizenFeedback === 'confirmed' ? 'You confirmed this is resolved' : 'You disputed this resolution'}
+                </Text>
+              </View>
+              {report.citizenFeedbackNote ? (
+                <Text style={detailStyles.feedbackNote}>{report.citizenFeedbackNote}</Text>
+              ) : null}
+            </View>
+          ) : (
+            <View style={detailStyles.feedbackCard}>
+              <Text style={detailStyles.feedbackPrompt}>
+                Has the issue actually been fixed? Let the municipality know.
+              </Text>
+              <View style={detailStyles.feedbackButtons}>
+                <Pressable
+                  style={({ pressed }) => [detailStyles.feedbackBtn, detailStyles.feedbackBtnConfirm, pressed && { opacity: 0.75 }]}
+                  onPress={() => feedbackMutation.mutate({ feedback: 'confirmed' })}
+                  disabled={feedbackMutation.isPending}
+                >
+                  <MaterialCommunityIcons name="check" size={16} color="#fff" />
+                  <Text style={detailStyles.feedbackBtnText}>Yes, fixed</Text>
+                </Pressable>
+                <Pressable
+                  style={({ pressed }) => [detailStyles.feedbackBtn, detailStyles.feedbackBtnDispute, pressed && { opacity: 0.75 }]}
+                  onPress={() => setShowDisputeNote(v => !v)}
+                  disabled={feedbackMutation.isPending}
+                >
+                  <MaterialCommunityIcons name="alert" size={16} color="#fff" />
+                  <Text style={detailStyles.feedbackBtnText}>Not fixed</Text>
+                </Pressable>
+              </View>
+              {showDisputeNote && (
+                <View style={detailStyles.disputeNote}>
+                  <TextInput
+                    style={detailStyles.disputeInput}
+                    placeholder="What's still wrong? (optional)"
+                    placeholderTextColor={colors.textTertiary}
+                    value={feedbackNote}
+                    onChangeText={setFeedbackNote}
+                    multiline
+                    maxLength={300}
+                  />
+                  <Pressable
+                    style={({ pressed }) => [detailStyles.submitDisputeBtn, pressed && { opacity: 0.75 }]}
+                    onPress={() => feedbackMutation.mutate({ feedback: 'disputed', note: feedbackNote })}
+                    disabled={feedbackMutation.isPending}
+                  >
+                    <Text style={detailStyles.submitDisputeText}>Submit</Text>
+                  </Pressable>
+                </View>
+              )}
+            </View>
+          )}
+        </View>
+      )}
+
       <View style={detailStyles.timelineSection}>
         <Text style={detailStyles.sectionTitle}>Status Timeline</Text>
         <View style={detailStyles.timelineCard}>
           <StatusTimeline updates={updates} />
         </View>
+      </View>
+
+      <View style={detailStyles.commentsSection}>
+        <Text style={detailStyles.sectionTitle}>
+          Discussion {comments.length > 0 ? `(${comments.length})` : ''}
+        </Text>
+        {comments.length === 0 && (
+          <Text style={detailStyles.emptyComments}>No comments yet. Be the first to add context.</Text>
+        )}
+        {comments.map((c: ReportComment) => (
+          <View key={c.id} style={detailStyles.commentItem}>
+            <View style={detailStyles.commentAvatar}>
+              <Text style={detailStyles.commentAvatarText}>
+                {c.authorName.split(' ').map((n: string) => n[0]).join('').slice(0, 2).toUpperCase()}
+              </Text>
+            </View>
+            <View style={{ flex: 1 }}>
+              <View style={detailStyles.commentHeader}>
+                <Text style={detailStyles.commentAuthor}>{c.authorName}</Text>
+                <Text style={detailStyles.commentTime}>{timeAgo(c.createdAt)}</Text>
+              </View>
+              <Text style={detailStyles.commentBody}>{c.body}</Text>
+            </View>
+          </View>
+        ))}
+        {user?.id && (
+          <View style={detailStyles.commentInputRow}>
+            <TextInput
+              style={detailStyles.commentInput}
+              placeholder="Add a comment..."
+              placeholderTextColor={colors.textTertiary}
+              value={commentText}
+              onChangeText={setCommentText}
+              maxLength={500}
+              multiline
+            />
+            <Pressable
+              style={({ pressed }) => [detailStyles.commentSendBtn, (!commentText.trim() || commentMutation.isPending) && { opacity: 0.4 }, pressed && { opacity: 0.7 }]}
+              onPress={() => { if (commentText.trim()) commentMutation.mutate(commentText); }}
+              disabled={!commentText.trim() || commentMutation.isPending}
+            >
+              <MaterialCommunityIcons name="send" size={20} color="#fff" />
+            </Pressable>
+          </View>
+        )}
       </View>
     </ScrollView>
   );
@@ -219,6 +445,14 @@ const detailStyles = StyleSheet.create({
   categoryLabel: { fontSize: 14, fontFamily: 'Inter_600SemiBold', color: colors.textSecondary },
   dot: { color: colors.textTertiary },
   dateLabel: { fontSize: 12, fontFamily: 'Inter_400Regular', color: colors.textTertiary },
+  upvoteBtn: {
+    flexDirection: 'row', alignItems: 'center', gap: 5,
+    paddingHorizontal: 10, paddingVertical: 5,
+    borderRadius: 20, backgroundColor: colors.surfaceSecondary,
+  },
+  upvoteBtnActive: { backgroundColor: colors.primary + '18' },
+  upvoteCount: { fontSize: 13, fontFamily: 'Inter_600SemiBold', color: colors.textSecondary },
+  upvoteCountActive: { color: colors.primary },
   aiCard: {
     backgroundColor: colors.accent + '0D', borderRadius: 12, padding: 14, marginBottom: 20,
     borderWidth: 1, borderColor: colors.accent + '25',
@@ -235,6 +469,8 @@ const detailStyles = StyleSheet.create({
   imageSection: { marginBottom: 24 },
   imageScroll: { gap: 10 },
   image: { width: 200, height: 150, borderRadius: 12, backgroundColor: colors.surfaceSecondary },
+  imagePlaceholder: { alignItems: 'center', justifyContent: 'center', gap: 6 },
+  imagePlaceholderText: { fontSize: 11, fontFamily: 'Inter_400Regular', color: colors.textTertiary },
   infoSection: { marginBottom: 24 },
   infoCard: {
     backgroundColor: colors.surface, borderRadius: 14, padding: 16,
@@ -247,9 +483,61 @@ const detailStyles = StyleSheet.create({
     borderWidth: 1, borderColor: colors.border,
   },
   ownerNote: { fontSize: 13, fontFamily: 'Inter_400Regular', color: colors.textSecondary, lineHeight: 19 },
-  timelineSection: { marginBottom: 16 },
+  timelineSection: { marginBottom: 24 },
   timelineCard: {
     backgroundColor: colors.surface, borderRadius: 14, padding: 16,
     ...shadows.sm,
   } as object,
+  feedbackSection: { marginBottom: 24 },
+  feedbackCard: {
+    backgroundColor: colors.surface, borderRadius: 14, padding: 16,
+    borderWidth: 1, borderColor: colors.border, gap: 12,
+  },
+  feedbackResultRow: { flexDirection: 'row', alignItems: 'center', gap: 10 },
+  feedbackConfirmed: { borderColor: colors.success + '40', backgroundColor: colors.success + '08' },
+  feedbackDisputed: { borderColor: colors.error + '40', backgroundColor: colors.error + '08' },
+  feedbackPrompt: { fontSize: 14, fontFamily: 'Inter_400Regular', color: colors.textSecondary, lineHeight: 20 },
+  feedbackButtons: { flexDirection: 'row', gap: 10 },
+  feedbackBtn: {
+    flex: 1, flexDirection: 'row', alignItems: 'center', justifyContent: 'center',
+    gap: 6, paddingVertical: 10, borderRadius: 10,
+  },
+  feedbackBtnConfirm: { backgroundColor: colors.success },
+  feedbackBtnDispute: { backgroundColor: colors.error },
+  feedbackBtnText: { fontSize: 14, fontFamily: 'Inter_600SemiBold', color: '#fff' },
+  feedbackLabel: { fontSize: 14, fontFamily: 'Inter_600SemiBold' },
+  feedbackNote: { fontSize: 13, fontFamily: 'Inter_400Regular', color: colors.textSecondary, marginTop: 4 },
+  disputeNote: { gap: 8 },
+  disputeInput: {
+    backgroundColor: colors.surfaceSecondary, borderRadius: 10, padding: 12,
+    fontSize: 14, fontFamily: 'Inter_400Regular', color: colors.text,
+    minHeight: 72, textAlignVertical: 'top',
+  },
+  submitDisputeBtn: {
+    backgroundColor: colors.error, borderRadius: 10, paddingVertical: 10,
+    alignItems: 'center',
+  },
+  submitDisputeText: { fontSize: 14, fontFamily: 'Inter_600SemiBold', color: '#fff' },
+  commentsSection: { marginBottom: 32 },
+  emptyComments: { fontSize: 14, fontFamily: 'Inter_400Regular', color: colors.textTertiary, marginBottom: 16 },
+  commentItem: { flexDirection: 'row', gap: 10, marginBottom: 16 },
+  commentAvatar: {
+    width: 34, height: 34, borderRadius: 17,
+    backgroundColor: colors.primary + '22', alignItems: 'center', justifyContent: 'center',
+  },
+  commentAvatarText: { fontSize: 12, fontFamily: 'Inter_600SemiBold', color: colors.primary },
+  commentHeader: { flexDirection: 'row', alignItems: 'center', gap: 8, marginBottom: 3 },
+  commentAuthor: { fontSize: 13, fontFamily: 'Inter_600SemiBold', color: colors.text },
+  commentTime: { fontSize: 11, fontFamily: 'Inter_400Regular', color: colors.textTertiary },
+  commentBody: { fontSize: 14, fontFamily: 'Inter_400Regular', color: colors.textSecondary, lineHeight: 20 },
+  commentInputRow: { flexDirection: 'row', gap: 10, alignItems: 'flex-end', marginTop: 4 },
+  commentInput: {
+    flex: 1, backgroundColor: colors.surface, borderRadius: 12, padding: 12,
+    fontSize: 14, fontFamily: 'Inter_400Regular', color: colors.text,
+    borderWidth: 1, borderColor: colors.border, maxHeight: 100, textAlignVertical: 'top',
+  },
+  commentSendBtn: {
+    width: 44, height: 44, borderRadius: 22,
+    backgroundColor: colors.primary, alignItems: 'center', justifyContent: 'center',
+  },
 });

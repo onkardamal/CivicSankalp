@@ -1,13 +1,31 @@
-import React from 'react';
+import React, { useState } from 'react';
 import { View, Text, StyleSheet, Pressable, Platform } from 'react-native';
 import { MaterialCommunityIcons } from '@expo/vector-icons';
 import { Image } from 'expo-image';
 import * as Haptics from 'expo-haptics';
+import { useMutation, useQueryClient } from '@tanstack/react-query';
 import colors, { shadows } from '@/constants/colors';
 import { Report } from '@/lib/types';
 import { getCategoryInfo } from '@/constants/categories';
+import { getApiUrl } from '@/lib/query-client';
+import { upvoteReport } from '@/lib/data-store';
+import { useAuth } from '@/lib/auth-context';
 import StatusBadge from './StatusBadge';
 import CategoryIcon from './CategoryIcon';
+
+function resolveImageUri(uri: string): string | null {
+  if (!uri) return null;
+  if (uri.startsWith('http://') || uri.startsWith('https://')) return uri;
+  if (uri.startsWith('/api/images/')) {
+    try {
+      const base = getApiUrl().replace(/\/$/, '');
+      return `${base}${uri}`;
+    } catch {
+      return null;
+    }
+  }
+  return null;
+}
 
 function timeAgo(dateStr: string): string {
   const diff = Date.now() - new Date(dateStr).getTime();
@@ -23,6 +41,40 @@ function timeAgo(dateStr: string): string {
 
 export default function ReportCard({ report, onPress }: { report: Report; onPress: () => void }) {
   const catInfo = getCategoryInfo(report.category);
+  const { userId } = useAuth();
+  const queryClient = useQueryClient();
+
+  const [localUpvoteCount, setLocalUpvoteCount] = useState(report.upvoteCount ?? 0);
+  const [localUpvoted, setLocalUpvoted] = useState(
+    userId ? (report.upvotedBy ?? []).includes(userId) : false
+  );
+
+  const upvoteMutation = useMutation({
+    mutationFn: () => upvoteReport(report.id, userId!),
+    onMutate: () => {
+      const wasUpvoted = localUpvoted;
+      setLocalUpvoted(!wasUpvoted);
+      setLocalUpvoteCount(prev => wasUpvoted ? Math.max(0, prev - 1) : prev + 1);
+    },
+    onSuccess: (data) => {
+      setLocalUpvoteCount(data.upvoteCount);
+      setLocalUpvoted(data.upvoted);
+      queryClient.invalidateQueries({ queryKey: ['/api/reports'] });
+    },
+    onError: () => {
+      setLocalUpvoted(localUpvoted);
+      setLocalUpvoteCount(report.upvoteCount ?? 0);
+    },
+  });
+
+  const handleUpvote = (e: any) => {
+    e.stopPropagation?.();
+    if (!userId) return;
+    if (Platform.OS !== 'web') {
+      Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
+    }
+    upvoteMutation.mutate();
+  };
 
   const handlePress = () => {
     if (Platform.OS !== 'web') {
@@ -57,9 +109,16 @@ export default function ReportCard({ report, onPress }: { report: Report; onPres
 
       {report.imageUris.length > 0 && (
         <View style={styles.imageRow}>
-          {report.imageUris.slice(0, 3).map((uri, i) => (
-            <Image key={i} source={{ uri }} style={styles.thumbnail} contentFit="cover" />
-          ))}
+          {report.imageUris.slice(0, 3).map((uri, i) => {
+            const resolved = resolveImageUri(uri);
+            return resolved ? (
+              <Image key={i} source={{ uri: resolved }} style={styles.thumbnail} contentFit="cover" />
+            ) : (
+              <View key={i} style={[styles.thumbnail, styles.thumbnailPlaceholder]}>
+                <MaterialCommunityIcons name="image-off-outline" size={20} color={colors.textTertiary} />
+              </View>
+            );
+          })}
           {report.imageUris.length > 3 && (
             <View style={styles.moreImages}>
               <Text style={styles.moreText}>+{report.imageUris.length - 3}</Text>
@@ -69,14 +128,34 @@ export default function ReportCard({ report, onPress }: { report: Report; onPres
       )}
 
       <View style={styles.footer}>
-        <View style={styles.locationRow}>
-          <MaterialCommunityIcons name="map-marker-outline" size={14} color={colors.textSecondary} />
-          <Text style={styles.address} numberOfLines={1}>{report.address}</Text>
+        <View style={styles.footerLeft}>
+          <View style={styles.locationRow}>
+            <MaterialCommunityIcons name="map-marker-outline" size={14} color={colors.textSecondary} />
+            <Text style={styles.address} numberOfLines={1}>{report.address}</Text>
+          </View>
+          <View style={styles.reporterRow}>
+            <MaterialCommunityIcons name="account-outline" size={14} color={colors.textSecondary} />
+            <Text style={styles.reporter}>{report.reporterName}</Text>
+          </View>
         </View>
-        <View style={styles.reporterRow}>
-          <MaterialCommunityIcons name="account-outline" size={14} color={colors.textSecondary} />
-          <Text style={styles.reporter}>{report.reporterName}</Text>
-        </View>
+        {userId && (
+          <Pressable
+            onPress={handleUpvote}
+            style={({ pressed }) => [styles.upvoteBtn, localUpvoted && styles.upvoteBtnActive, pressed && styles.upvoteBtnPressed]}
+            hitSlop={8}
+          >
+            <MaterialCommunityIcons
+              name={localUpvoted ? "thumb-up" : "thumb-up-outline"}
+              size={16}
+              color={localUpvoted ? colors.primary : colors.textSecondary}
+            />
+            {localUpvoteCount > 0 && (
+              <Text style={[styles.upvoteCount, localUpvoted && styles.upvoteCountActive]}>
+                {localUpvoteCount}
+              </Text>
+            )}
+          </Pressable>
+        )}
       </View>
     </Pressable>
   );
@@ -164,6 +243,10 @@ const styles = StyleSheet.create({
     borderRadius: 10,
     backgroundColor: colors.surfaceSecondary,
   },
+  thumbnailPlaceholder: {
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
   moreImages: {
     width: 72,
     height: 72,
@@ -179,8 +262,35 @@ const styles = StyleSheet.create({
   },
   footer: {
     flexDirection: 'row',
+    alignItems: 'flex-end',
     justifyContent: 'space-between',
+  },
+  footerLeft: {
+    flex: 1,
+    gap: 4,
+  },
+  upvoteBtn: {
+    flexDirection: 'row',
     alignItems: 'center',
+    gap: 4,
+    paddingHorizontal: 10,
+    paddingVertical: 6,
+    borderRadius: 20,
+    backgroundColor: colors.surfaceSecondary,
+  },
+  upvoteBtnActive: {
+    backgroundColor: colors.primary + '18',
+  },
+  upvoteBtnPressed: {
+    opacity: 0.7,
+  },
+  upvoteCount: {
+    fontSize: 13,
+    fontFamily: 'Inter_600SemiBold',
+    color: colors.textSecondary,
+  },
+  upvoteCountActive: {
+    color: colors.primary,
   },
   locationRow: {
     flexDirection: 'row',

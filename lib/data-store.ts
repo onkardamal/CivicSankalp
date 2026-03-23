@@ -1,5 +1,5 @@
 import { apiRequest, getApiUrl } from './query-client';
-import { Report, UserProfile, StatusUpdate, LeaderboardEntry } from './types';
+import { Report, UserProfile, StatusUpdate, LeaderboardEntry, ReportComment } from './types';
 import { IssueCategory } from '@/constants/categories';
 import { fetch } from 'expo/fetch';
 
@@ -89,6 +89,47 @@ export async function withdrawReport(reportId: string, userId: string): Promise<
   await apiRequest('DELETE', `/api/reports/${reportId}/withdraw`, undefined, { 'X-User-Id': userId });
 }
 
+export async function upvoteReport(reportId: string, userId: string): Promise<{ upvoteCount: number; upvoted: boolean }> {
+  const res = await apiRequest('POST', `/api/reports/${reportId}/upvote`, undefined, { 'X-User-Id': userId });
+  return res.json();
+}
+
+export async function submitCitizenFeedback(
+  reportId: string,
+  userId: string,
+  feedback: 'confirmed' | 'disputed',
+  note?: string,
+): Promise<Report> {
+  const res = await apiRequest('POST', `/api/reports/${reportId}/feedback`, { feedback, note }, { 'X-User-Id': userId });
+  const data = await res.json();
+  return mapReport(data);
+}
+
+export async function getComments(reportId: string): Promise<ReportComment[]> {
+  const data = await apiFetch<any[]>(`/api/reports/${reportId}/comments`);
+  return data.map(d => ({
+    id: d.id,
+    reportId: d.reportId ?? d.report_id,
+    authorId: d.authorId ?? d.author_id,
+    authorName: d.authorName ?? d.author_name ?? 'Citizen',
+    body: d.body,
+    createdAt: d.createdAt ?? d.created_at,
+  }));
+}
+
+export async function postComment(reportId: string, userId: string, body: string): Promise<ReportComment> {
+  const res = await apiRequest('POST', `/api/reports/${reportId}/comments`, { body }, { 'X-User-Id': userId });
+  const d = await res.json();
+  return {
+    id: d.id,
+    reportId: d.reportId ?? d.report_id,
+    authorId: d.authorId ?? d.author_id,
+    authorName: d.authorName ?? d.author_name ?? 'Citizen',
+    body: d.body,
+    createdAt: d.createdAt ?? d.created_at,
+  };
+}
+
 export async function getLeaderboard(): Promise<LeaderboardEntry[]> {
   const data = await apiFetch<any[]>('/api/leaderboard');
   return data.map((d, i) => ({
@@ -150,6 +191,11 @@ function mapReport(d: any): Report {
     aiTags: d.aiTags ?? d.ai_tags ?? [],
     aiPriorityReason: d.aiPriorityReason ?? d.ai_priority_reason,
     isEmergency: d.isEmergency ?? d.is_emergency ?? false,
+    upvoteCount: d.upvoteCount ?? d.upvote_count ?? 0,
+    upvotedBy: d.upvotedBy ?? d.upvoted_by ?? [],
+    citizenFeedback: d.citizenFeedback ?? d.citizen_feedback ?? null,
+    citizenFeedbackNote: d.citizenFeedbackNote ?? d.citizen_feedback_note ?? null,
+    citizenFeedbackAt: d.citizenFeedbackAt ?? d.citizen_feedback_at ?? null,
     createdAt: d.createdAt ?? d.created_at,
     updatedAt: d.updatedAt ?? d.updated_at,
     resolvedAt: d.resolvedAt ?? d.resolved_at,

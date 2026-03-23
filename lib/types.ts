@@ -30,9 +30,23 @@ export interface Report {
   aiTags?: string[];
   aiPriorityReason?: string;
   isEmergency?: boolean;
+  upvoteCount: number;
+  upvotedBy: string[];
+  citizenFeedback?: 'confirmed' | 'disputed' | null;
+  citizenFeedbackNote?: string | null;
+  citizenFeedbackAt?: string | null;
   createdAt: string;
   updatedAt: string;
   resolvedAt?: string;
+}
+
+export interface ReportComment {
+  id: string;
+  reportId: string;
+  authorId: string;
+  authorName: string;
+  body: string;
+  createdAt: string;
 }
 
 export interface StatusUpdate {

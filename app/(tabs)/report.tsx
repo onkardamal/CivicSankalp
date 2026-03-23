@@ -100,6 +100,23 @@ export default function ReportScreen() {
     }
   }
 
+  async function uploadImageToServer(uri: string): Promise<string | null> {
+    try {
+      const { base64, mimeType } = await uriToBase64(uri);
+      const apiUrl = new URL('/api/upload-image', getApiUrl());
+      const res = await fetch(apiUrl.toString(), {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ imageBase64: base64, mimeType }),
+      });
+      if (!res.ok) return null;
+      const data = await res.json();
+      return data.url || null;
+    } catch {
+      return null;
+    }
+  }
+
   useEffect(() => {
     captureLocation();
   }, []);
@@ -202,6 +219,13 @@ export default function ReportScreen() {
       if (!location) throw new Error('Location is required');
       if (!userId) throw new Error('Please complete your profile first');
 
+      // Upload images to server before creating report
+      let serverImageUrls: string[] = [];
+      if (imageUris.length > 0) {
+        const uploadResults = await Promise.all(imageUris.map(uploadImageToServer));
+        serverImageUrls = uploadResults.filter(Boolean) as string[];
+      }
+
       return createReport({
         title: title.trim(),
         description: description.trim(),
@@ -209,7 +233,7 @@ export default function ReportScreen() {
         latitude: location.latitude,
         longitude: location.longitude,
         address: address || 'Unknown location',
-        imageUris,
+        imageUris: serverImageUrls,
         reporterId: userId,
         isEmergency,
       });

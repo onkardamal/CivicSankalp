@@ -33,6 +33,11 @@ export const reports = pgTable("reports", {
   aiTags: jsonb("ai_tags").$type<string[]>().default([]),
   aiPriorityReason: text("ai_priority_reason"),
   isEmergency: boolean("is_emergency").notNull().default(false),
+  upvoteCount: integer("upvote_count").notNull().default(0),
+  upvotedBy: jsonb("upvoted_by").$type<string[]>().default([]),
+  citizenFeedback: varchar("citizen_feedback", { length: 20 }),
+  citizenFeedbackNote: text("citizen_feedback_note"),
+  citizenFeedbackAt: timestamp("citizen_feedback_at"),
   resolvedAt: timestamp("resolved_at"),
   createdAt: timestamp("created_at").defaultNow().notNull(),
   updatedAt: timestamp("updated_at").defaultNow().notNull(),
@@ -46,6 +51,15 @@ export const statusUpdates = pgTable("status_updates", {
   note: text("note").notNull(),
   authorName: text("author_name").notNull().default("System"),
   isAdminUpdate: boolean("is_admin_update").notNull().default(false),
+  createdAt: timestamp("created_at").defaultNow().notNull(),
+});
+
+export const reportComments = pgTable("report_comments", {
+  id: varchar("id", { length: 100 }).primaryKey().default(sql`gen_random_uuid()`),
+  reportId: varchar("report_id", { length: 100 }).notNull(),
+  authorId: varchar("author_id", { length: 100 }).notNull(),
+  authorName: text("author_name").notNull(),
+  body: text("body").notNull(),
   createdAt: timestamp("created_at").defaultNow().notNull(),
 });
 

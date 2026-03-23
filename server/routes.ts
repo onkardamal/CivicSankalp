@@ -2,7 +2,18 @@ import type { Express, Request, Response, NextFunction } from "express";
 import { createServer, type Server } from "node:http";
 import { randomUUID, createHmac, timingSafeEqual } from "crypto";
 import rateLimit from "express-rate-limit";
+import path from "path";
+import fs from "fs/promises";
 import { storage } from "./storage";
+import { db } from "./storage";
+import { reports } from "../shared/schema";
+import { eq } from "drizzle-orm";
+
+const UPLOADS_DIR = path.join(process.cwd(), "uploads");
+
+async function ensureUploadsDir() {
+  await fs.mkdir(UPLOADS_DIR, { recursive: true });
+}
 
 const POINTS_FOR_REPORT = 5;
 const POINTS_FOR_VERIFIED = 10;
@@ -276,6 +287,46 @@ export async function registerRoutes(app: Express): Promise<Server> {
     }
   });
 
+  // ─── Image Upload & Serving ─────────────────────────────────────────────────
+
+  app.post("/api/upload-image", aiLimiter, async (req: Request, res: Response) => {
+    try {
+      const { imageBase64, mimeType } = req.body;
+      if (!imageBase64 || typeof imageBase64 !== "string") {
+        return res.status(400).json({ error: "imageBase64 required" });
+      }
+      if (imageBase64.length > 5_000_000) {
+        return res.status(400).json({ error: "Image too large" });
+      }
+      const ext = mimeType === "image/png" ? "png" : mimeType === "image/gif" ? "gif" : "jpg";
+      const filename = `${randomUUID()}.${ext}`;
+      await ensureUploadsDir();
+      const buffer = Buffer.from(imageBase64, "base64");
+      await fs.writeFile(path.join(UPLOADS_DIR, filename), buffer);
+      return res.json({ url: `/api/images/${filename}` });
+    } catch (e: any) {
+      res.status(500).json({ error: e.message });
+    }
+  });
+
+  app.get("/api/images/:filename", async (req: Request, res: Response) => {
+    try {
+      const { filename } = req.params;
+      if (!/^[a-f0-9-]+\.(jpg|jpeg|png|gif)$/i.test(filename)) {
+        return res.status(400).json({ error: "Invalid filename" });
+      }
+      const filePath = path.join(UPLOADS_DIR, filename);
+      const data = await fs.readFile(filePath);
+      const ext = filename.split(".").pop()?.toLowerCase();
+      const contentType = ext === "png" ? "image/png" : ext === "gif" ? "image/gif" : "image/jpeg";
+      res.setHeader("Content-Type", contentType);
+      res.setHeader("Cache-Control", "public, max-age=31536000, immutable");
+      return res.send(data);
+    } catch {
+      return res.status(404).json({ error: "Image not found" });
+    }
+  });
+
   // ─── Image Validation ──────────────────────────────────────────────────────
 
   app.post("/api/validate-image", aiLimiter, async (req: Request, res: Response) => {
@@ -427,6 +478,117 @@ export async function registerRoutes(app: Express): Promise<Server> {
 
       await storage.deleteReport(req.params.id);
       res.json({ success: true });
+    } catch (e: any) {
+      res.status(500).json({ error: e.message });
+    }
+  });
+
+  // Community upvote: toggle "me too" for a report
+  app.post("/api/reports/:id/upvote", async (req: Request, res: Response) => {
+    try {
+      const userId = req.headers["x-user-id"] as string;
+      if (!userId) return res.status(403).json({ error: "X-User-Id header required" });
+
+      const report = await storage.getReportById(req.params.id);
+      if (!report) return res.status(404).json({ error: "Report not found" });
+
+      const currentUpvotedBy: string[] = (report as any).upvotedBy ?? [];
+      const alreadyUpvoted = currentUpvotedBy.includes(userId);
+      const newUpvotedBy = alreadyUpvoted
+        ? currentUpvotedBy.filter((id: string) => id !== userId)
+        : [...currentUpvotedBy, userId];
+
+      await db.update(reports).set({
+        upvotedBy: newUpvotedBy,
+        upvoteCount: newUpvotedBy.length,
+        updatedAt: new Date(),
+      }).where(eq(reports.id, req.params.id));
+
+      const updated = await storage.getReportById(req.params.id);
+      res.json({
+        upvoteCount: (updated as any).upvoteCount ?? newUpvotedBy.length,
+        upvoted: !alreadyUpvoted,
+      });
+    } catch (e: any) {
+      res.status(500).json({ error: e.message });
+    }
+  });
+
+  // Citizen feedback on resolved report (confirm/dispute)
+  app.post("/api/reports/:id/feedback", async (req: Request, res: Response) => {
+    try {
+      const userId = req.headers["x-user-id"] as string;
+      if (!userId) return res.status(403).json({ error: "X-User-Id header required" });
+
+      const report = await storage.getReportById(req.params.id);
+      if (!report) return res.status(404).json({ error: "Report not found" });
+      if (report.reporterId !== userId) {
+        return res.status(403).json({ error: "Only the reporter can provide feedback" });
+      }
+      if (report.status !== "resolved") {
+        return res.status(400).json({ error: "Feedback can only be given on resolved reports" });
+      }
+
+      const { feedback, note } = req.body as { feedback: "confirmed" | "disputed"; note?: string };
+      if (feedback !== "confirmed" && feedback !== "disputed") {
+        return res.status(400).json({ error: "feedback must be 'confirmed' or 'disputed'" });
+      }
+
+      await db.update(reports).set({
+        citizenFeedback: feedback,
+        citizenFeedbackNote: note?.trim() || null,
+        citizenFeedbackAt: new Date(),
+        updatedAt: new Date(),
+      }).where(eq(reports.id, req.params.id));
+
+      const updated = await storage.getReportById(req.params.id);
+      res.json(updated);
+    } catch (e: any) {
+      res.status(500).json({ error: e.message });
+    }
+  });
+
+  // Get comments for a report
+  app.get("/api/reports/:id/comments", async (req: Request, res: Response) => {
+    try {
+      const { reportComments } = await import("../shared/schema");
+      const { asc } = await import("drizzle-orm");
+      const comments = await db
+        .select()
+        .from(reportComments)
+        .where(eq(reportComments.reportId, req.params.id))
+        .orderBy(asc(reportComments.createdAt));
+      res.json(comments);
+    } catch (e: any) {
+      res.status(500).json({ error: e.message });
+    }
+  });
+
+  // Post a comment on a report
+  app.post("/api/reports/:id/comments", async (req: Request, res: Response) => {
+    try {
+      const userId = req.headers["x-user-id"] as string;
+      if (!userId) return res.status(403).json({ error: "X-User-Id header required" });
+
+      const report = await storage.getReportById(req.params.id);
+      if (!report) return res.status(404).json({ error: "Report not found" });
+
+      const { body } = req.body as { body?: string };
+      if (!body || !body.trim()) return res.status(400).json({ error: "Comment body is required" });
+      if (body.trim().length > 500) return res.status(400).json({ error: "Comment must be under 500 characters" });
+
+      const citizen = await storage.getCitizenProfile(userId);
+      const authorName = citizen?.fullName || "Citizen";
+
+      const { reportComments } = await import("../shared/schema");
+      const [comment] = await db.insert(reportComments).values({
+        reportId: req.params.id,
+        authorId: userId,
+        authorName,
+        body: body.trim(),
+      }).returning();
+
+      res.status(201).json(comment);
     } catch (e: any) {
       res.status(500).json({ error: e.message });
     }
