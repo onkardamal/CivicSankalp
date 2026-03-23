@@ -38,8 +38,13 @@ export async function deleteAccount(userId: string): Promise<void> {
   await apiRequest('DELETE', `/api/citizens/${userId}`, undefined, { 'X-User-Id': userId });
 }
 
-export async function getAllReports(): Promise<Report[]> {
-  const data = await apiFetch<any[]>('/api/reports');
+export async function getAllReports({ pageParam = 0 }: { pageParam?: number }): Promise<Report[]> {
+  const url = new URL('/api/reports', getApiUrl());
+  url.searchParams.set('limit', '20');
+  url.searchParams.set('offset', pageParam.toString());
+  const res = await fetch(url.toString(), { credentials: 'include' });
+  if (!res.ok) throw new Error('Failed to fetch reports');
+  const data = await res.json();
   return data.map(mapReport);
 }
 
@@ -71,8 +76,13 @@ export async function createReport(input: {
   imageUris: string[];
   reporterId: string;
   isEmergency?: boolean;
+  ignoreDuplicate?: boolean;
 }): Promise<{ report: Report; citizen: UserProfile }> {
-  const res = await apiRequest('POST', '/api/reports', input);
+  const urlParams = new URLSearchParams();
+  if (input.ignoreDuplicate) urlParams.set('ignoreDuplicate', 'true');
+  const route = '/api/reports' + (urlParams.toString() ? `?${urlParams.toString()}` : '');
+  
+  const res = await apiRequest('POST', route, input);
   const data = await res.json();
   return {
     report: mapReport(data.report),
