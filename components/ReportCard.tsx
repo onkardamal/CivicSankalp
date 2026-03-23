@@ -3,7 +3,7 @@ import { View, Text, StyleSheet, Pressable, Platform } from 'react-native';
 import { MaterialCommunityIcons } from '@expo/vector-icons';
 import { Image } from 'expo-image';
 import * as Haptics from 'expo-haptics';
-import colors from '@/constants/colors';
+import colors, { shadows } from '@/constants/colors';
 import { Report } from '@/lib/types';
 import { getCategoryInfo } from '@/constants/categories';
 import StatusBadge from './StatusBadge';
@@ -34,8 +34,15 @@ export default function ReportCard({ report, onPress }: { report: Report; onPres
   return (
     <Pressable
       onPress={handlePress}
-      style={({ pressed }) => [styles.card, pressed && styles.cardPressed]}
+      style={({ pressed }) => [styles.card, report.isEmergency && styles.cardUrgent, pressed && styles.cardPressed]}
     >
+      {report.isEmergency && (
+        <View style={styles.urgentBanner}>
+          <MaterialCommunityIcons name="alert-circle" size={13} color="#fff" />
+          <Text style={styles.urgentText}>URGENT</Text>
+        </View>
+      )}
+
       <View style={styles.header}>
         <CategoryIcon category={report.category} size={22} />
         <View style={styles.headerText}>
@@ -82,15 +89,35 @@ const styles = StyleSheet.create({
     padding: 16,
     marginHorizontal: 16,
     marginBottom: 12,
-    shadowColor: '#000',
-    shadowOffset: { width: 0, height: 2 },
-    shadowOpacity: 0.06,
-    shadowRadius: 8,
-    elevation: 2,
+    borderWidth: 1,
+    borderColor: 'transparent',
+    overflow: 'hidden',
+    ...shadows.md,
+  } as object,
+  cardUrgent: {
+    borderColor: '#ef444430',
+    backgroundColor: '#fff9f9',
   },
   cardPressed: {
     opacity: 0.92,
     transform: [{ scale: 0.985 }],
+  },
+  urgentBanner: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 5,
+    backgroundColor: '#ef4444',
+    paddingHorizontal: 10,
+    paddingVertical: 4,
+    marginHorizontal: -16,
+    marginTop: -16,
+    marginBottom: 12,
+  },
+  urgentText: {
+    color: '#fff',
+    fontSize: 11,
+    fontFamily: 'Inter_700Bold',
+    letterSpacing: 0.8,
   },
   header: {
     flexDirection: 'row',

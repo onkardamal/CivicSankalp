@@ -6,7 +6,7 @@ import { LinearGradient } from 'expo-linear-gradient';
 import * as Haptics from 'expo-haptics';
 import { router } from 'expo-router';
 import { useQueryClient } from '@tanstack/react-query';
-import colors from '@/constants/colors';
+import colors, { shadows } from '@/constants/colors';
 import { useAuth } from '@/lib/auth-context';
 
 export default function OnboardingScreen() {
@@ -207,9 +207,7 @@ const styles = StyleSheet.create({
     borderRadius: 14, paddingVertical: 16,
     flexDirection: 'row', alignItems: 'center', justifyContent: 'center',
     gap: 8, marginTop: 4,
-    shadowColor: colors.accent,
-    shadowOffset: { width: 0, height: 4 },
-    shadowOpacity: 0.4, shadowRadius: 8, elevation: 4,
+    ...shadows.accent(colors.accent),
   },
   startDisabled: { opacity: 0.45 },
   startPressed: { transform: [{ scale: 0.98 }] },

@@ -4,7 +4,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { MaterialCommunityIcons } from '@expo/vector-icons';
 import { LinearGradient } from 'expo-linear-gradient';
 import { useQuery } from '@tanstack/react-query';
-import colors from '@/constants/colors';
+import colors, { shadows } from '@/constants/colors';
 import { useAuth } from '@/lib/auth-context';
 import { getLeaderboard } from '@/lib/data-store';
 import LeaderboardItem from '@/components/LeaderboardItem';
@@ -198,12 +198,8 @@ const podiumStyles = StyleSheet.create({
     borderRadius: 14,
     padding: 14,
     gap: 12,
-    shadowColor: '#000',
-    shadowOffset: { width: 0, height: 2 },
-    shadowOpacity: 0.06,
-    shadowRadius: 6,
-    elevation: 2,
-  },
+    ...shadows.md,
+  } as object,
   pointsDetails: {
     flex: 1,
   },

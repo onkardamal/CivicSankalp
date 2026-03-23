@@ -4,7 +4,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { MaterialCommunityIcons } from '@expo/vector-icons';
 import { useLocalSearchParams, router } from 'expo-router';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import colors from '@/constants/colors';
+import colors, { shadows } from '@/constants/colors';
 import { getReportById, getStatusUpdates } from '@/lib/data-store';
 import { getCategoryInfo, STATUS_LABELS } from '@/constants/categories';
 import StatusBadge from '@/components/StatusBadge';
@@ -238,8 +238,8 @@ const detailStyles = StyleSheet.create({
   infoSection: { marginBottom: 24 },
   infoCard: {
     backgroundColor: colors.surface, borderRadius: 14, padding: 16,
-    shadowColor: '#000', shadowOffset: { width: 0, height: 1 }, shadowOpacity: 0.04, shadowRadius: 4, elevation: 1,
-  },
+    ...shadows.sm,
+  } as object,
   separator: { height: 1, backgroundColor: colors.borderLight, marginVertical: 2 },
   ownerSection: { marginBottom: 24 },
   ownerCard: {
@@ -250,6 +250,6 @@ const detailStyles = StyleSheet.create({
   timelineSection: { marginBottom: 16 },
   timelineCard: {
     backgroundColor: colors.surface, borderRadius: 14, padding: 16,
-    shadowColor: '#000', shadowOffset: { width: 0, height: 1 }, shadowOpacity: 0.04, shadowRadius: 4, elevation: 1,
-  },
+    ...shadows.sm,
+  } as object,
 });

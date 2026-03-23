@@ -1,7 +1,7 @@
 import React from 'react';
 import { View, Text, StyleSheet } from 'react-native';
 import { MaterialCommunityIcons, Ionicons } from '@expo/vector-icons';
-import colors from '@/constants/colors';
+import colors, { shadows } from '@/constants/colors';
 import { LeaderboardEntry } from '@/lib/types';
 
 const MEDAL_COLORS = ['#FFD700', '#C0C0C0', '#CD7F32'];
@@ -58,12 +58,8 @@ const styles = StyleSheet.create({
     marginHorizontal: 16,
     marginBottom: 8,
     borderRadius: 14,
-    shadowColor: '#000',
-    shadowOffset: { width: 0, height: 1 },
-    shadowOpacity: 0.04,
-    shadowRadius: 4,
-    elevation: 1,
-  },
+    ...shadows.sm,
+  } as object,
   currentUser: {
     backgroundColor: colors.primary + '08',
     borderWidth: 1.5,

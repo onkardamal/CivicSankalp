@@ -9,7 +9,7 @@ import * as Location from 'expo-location';
 import * as Haptics from 'expo-haptics';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { router } from 'expo-router';
-import colors from '@/constants/colors';
+import colors, { shadows } from '@/constants/colors';
 import { IssueCategory } from '@/constants/categories';
 import { createReport } from '@/lib/data-store';
 import { useAuth } from '@/lib/auth-context';
@@ -644,15 +644,10 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
     gap: 8,
     marginTop: 4,
-    shadowColor: colors.accent,
-    shadowOffset: { width: 0, height: 4 },
-    shadowOpacity: 0.3,
-    shadowRadius: 8,
-    elevation: 4,
-  },
+    ...shadows.accent(colors.accent),
+  } as object,
   submitDisabled: {
     backgroundColor: colors.textTertiary,
-    shadowOpacity: 0,
   },
   submitPressed: {
     transform: [{ scale: 0.98 }],

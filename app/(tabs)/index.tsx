@@ -6,7 +6,7 @@ import { LinearGradient } from 'expo-linear-gradient';
 import { useQuery } from '@tanstack/react-query';
 import { router } from 'expo-router';
 import * as Haptics from 'expo-haptics';
-import colors from '@/constants/colors';
+import colors, { shadows } from '@/constants/colors';
 import { useAuth } from '@/lib/auth-context';
 import { getAllReports } from '@/lib/data-store';
 import { Report } from '@/lib/types';
@@ -29,8 +29,8 @@ const statsStyles = StyleSheet.create({
   card: {
     flex: 1, backgroundColor: colors.surface, borderRadius: 14, padding: 14,
     alignItems: 'center',
-    shadowColor: '#000', shadowOffset: { width: 0, height: 1 }, shadowOpacity: 0.04, shadowRadius: 4, elevation: 1,
-  },
+    ...shadows.sm,
+  } as object,
   iconBg: { width: 36, height: 36, borderRadius: 18, alignItems: 'center', justifyContent: 'center', marginBottom: 8 },
   value: { fontSize: 22, fontFamily: 'Inter_700Bold', color: colors.text },
   label: { fontSize: 11, fontFamily: 'Inter_400Regular', color: colors.textSecondary, marginTop: 2 },
@@ -356,8 +356,7 @@ const fabStyles = StyleSheet.create({
   fab: {
     position: 'absolute', right: 20,
     bottom: Platform.OS === 'web' ? 34 + 84 + 8 : 100,
-    shadowColor: colors.accent, shadowOffset: { width: 0, height: 4 },
-    shadowOpacity: 0.35, shadowRadius: 8, elevation: 6,
+    ...shadows.accent(colors.accent),
   },
   fabPressed: { transform: [{ scale: 0.92 }] },
   fabGradient: { width: 56, height: 56, borderRadius: 28, alignItems: 'center', justifyContent: 'center' },

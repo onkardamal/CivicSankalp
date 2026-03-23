@@ -127,6 +127,14 @@
     /* AI tag */
     .ai-tags { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 4px; }
     .ai-tag { padding: 2px 7px; border-radius: 8px; background: rgba(14,165,160,0.1); color: var(--accent-dark); font-size: 11px; font-weight: 500; }
+    /* Urgent */
+    .urgent-row { border-left: 3px solid var(--rejected) !important; background: #fff9f9; }
+    .urgent-row:hover { background: #fff2f2 !important; }
+    .urgent-badge { display: inline-flex; align-items: center; gap: 3px; padding: 2px 7px; border-radius: 8px; background: rgba(239,68,68,0.12); color: #B91C1C; font-size: 10px; font-weight: 700; letter-spacing: 0.5px; margin-left: 6px; vertical-align: middle; }
+    .filter-chip.urgent-chip { border-color: rgba(239,68,68,0.35); color: #B91C1C; }
+    .filter-chip.urgent-chip:hover { border-color: var(--rejected); background: rgba(239,68,68,0.06); }
+    .filter-chip.urgent-chip.active { background: var(--rejected); border-color: var(--rejected); color: #fff; }
+    .urgent-modal-badge { display: inline-flex; align-items: center; gap: 6px; padding: 8px 14px; border-radius: 10px; background: rgba(239,68,68,0.1); border: 1px solid rgba(239,68,68,0.25); color: #B91C1C; font-size: 13px; font-weight: 600; margin-bottom: 16px; width: 100%; }
     
     /* Modal */
     .modal-overlay { position: fixed; inset: 0; background: rgba(0,0,0,0.45); z-index: 200; display: flex; align-items: center; justify-content: center; padding: 20px; opacity: 0; pointer-events: none; transition: opacity 0.2s; }
@@ -294,6 +302,7 @@
       <div class="filters-row">
         <input class="search-input" id="search-input" placeholder="Search by title, reporter, address..." oninput="renderTable()" />
         <button class="filter-chip active" data-filter="all" onclick="setFilter('all', this)">All</button>
+        <button class="filter-chip urgent-chip" data-filter="urgent" onclick="setFilter('urgent', this)">&#9888; Urgent</button>
         <button class="filter-chip" data-filter="pending" onclick="setFilter('pending', this)">Pending</button>
         <button class="filter-chip" data-filter="verified" onclick="setFilter('verified', this)">Verified</button>
         <button class="filter-chip" data-filter="in_progress" onclick="setFilter('in_progress', this)">In Progress</button>
@@ -454,7 +463,11 @@
   function getFilteredReports() {
     const search = document.getElementById('search-input').value.toLowerCase();
     return allReports.filter(r => {
-      const matchFilter = currentFilter === 'all' || r.status === currentFilter;
+      const matchFilter = currentFilter === 'all'
+        ? true
+        : currentFilter === 'urgent'
+          ? !!r.isEmergency
+          : r.status === currentFilter;
       const matchSearch = !search || 
         r.title.toLowerCase().includes(search) ||
         r.reporterName.toLowerCase().includes(search) ||
@@ -479,16 +492,23 @@
       return;
     }
     
-    const rows = filtered.map(r => {
+    // Sort: urgent first, then by date desc
+    const sorted = [...filtered].sort((a, b) => {
+      if (!!a.isEmergency !== !!b.isEmergency) return a.isEmergency ? -1 : 1;
+      return new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime();
+    });
+
+    const rows = sorted.map(r => {
       const priorityColor = r.priority >= 8 ? '#EF4444' : r.priority >= 6 ? '#F59E0B' : '#10B981';
       const initials = r.reporterName.split(' ').map(n => n[0]).join('').toUpperCase().slice(0, 2);
       const dateStr = new Date(r.createdAt).toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: 'numeric' });
       const aiTags = (r.aiTags || []).slice(0, 2).map(t => `<span class="ai-tag">${t}</span>`).join('');
+      const urgentBadge = r.isEmergency ? `<span class="urgent-badge">&#9888; URGENT</span>` : '';
       
       return `
-        <tr onclick="openReport('${r.id}')">
+        <tr class="${r.isEmergency ? 'urgent-row' : ''}" onclick="openReport('${r.id}')">
           <td>
-            <div class="report-title">${escHtml(r.title)}</div>
+            <div class="report-title">${escHtml(r.title)}${urgentBadge}</div>
             ${r.aiSummary ? `<div class="ai-summary">${escHtml(r.aiSummary)}</div>` : ''}
             ${aiTags ? `<div class="ai-tags">${aiTags}</div>` : ''}
           </td>
@@ -553,7 +573,14 @@
         ${(r.aiTags || []).length ? `<div class="ai-tags" style="margin-top:8px">${r.aiTags.map(t => `<span class="ai-tag">${escHtml(t)}</span>`).join('')}</div>` : ''}
       </div>` : '';
     
+    const urgentHtml = r.isEmergency ? `
+      <div class="urgent-modal-badge">
+        <svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor"><path d="M12 2C6.48 2 2 6.48 2 12s4.48 10 10 10 10-4.48 10-10S17.52 2 12 2zm1 15h-2v-2h2v2zm0-4h-2V7h2v6z"/></svg>
+        Marked as Emergency — requires immediate attention
+      </div>` : '';
+
     document.getElementById('modal-body').innerHTML = `
+      ${urgentHtml}
       ${aiHtml}
       <div class="modal-section">
         <label>Description</label>
