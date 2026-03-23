@@ -212,7 +212,7 @@ export default function ReportScreen() {
   const DESC_MIN = 15;
 
   const submitMutation = useMutation({
-    mutationFn: async () => {
+    mutationFn: async (vars?: { ignoreDuplicate?: boolean }) => {
       if (!title.trim() || title.trim().length < TITLE_MIN) throw new Error(`Title must be at least ${TITLE_MIN} characters`);
       if (!description.trim() || description.trim().length < DESC_MIN) throw new Error(`Description must be at least ${DESC_MIN} characters`);
       if (!category) throw new Error('Please select a category');
@@ -244,6 +244,7 @@ export default function ReportScreen() {
         imageUris: serverImageUrls,
         reporterId: userId,
         isEmergency,
+        ignoreDuplicate: vars?.ignoreDuplicate,
       });
     },
     onSuccess: async (data) => {
@@ -268,6 +269,22 @@ export default function ReportScreen() {
       );
     },
     onError: (err: Error) => {
+      if (err.message.startsWith('409:')) {
+        try {
+          const jsonStr = err.message.substring(err.message.indexOf(':') + 1).trim();
+          const parsed = JSON.parse(jsonStr);
+          Alert.alert(
+            'Similar Issue Found',
+            parsed.message,
+            [
+              { text: 'View Existing', onPress: () => router.push({ pathname: '/report/[id]', params: { id: parsed.duplicateId } }) },
+              { text: 'Submit Anyway', onPress: () => submitMutation.mutate({ ignoreDuplicate: true }) },
+              { text: 'Cancel', style: 'cancel' }
+            ]
+          );
+          return;
+        } catch (e) {}
+      }
       Alert.alert('Error', err.message);
     },
   });

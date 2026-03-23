@@ -4,6 +4,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { MaterialCommunityIcons, Ionicons } from '@expo/vector-icons';
 import { LinearGradient } from 'expo-linear-gradient';
 import * as Haptics from 'expo-haptics';
+import { router } from 'expo-router';
 import colors from '@/constants/colors';
 import { useAuth } from '@/lib/auth-context';
 
@@ -191,11 +192,13 @@ export default function ProfileScreen() {
           <SettingItem
             icon="shield-check-outline"
             label="Privacy Policy"
-            onPress={() => Alert.alert(
-              'Privacy & Data Policy',
-              'CivicSankalp collects your name, optional phone number, and GPS coordinates to process civic issue reports.\n\nYour data is stored in a secure, encrypted cloud database hosted in India. It is used only to submit and track reports with municipal authorities.\n\nWe never sell or share your personal data with third parties.\n\nYou can request deletion of your account and all associated data at any time from the "Danger Zone" section below.',
-              [{ text: 'Close' }]
-            )}
+            onPress={() => router.push('/privacy')}
+          />
+          <View style={sectionStyles.separator} />
+          <SettingItem
+            icon="file-document-outline"
+            label="Terms of Service"
+            onPress={() => router.push('/terms')}
           />
           <View style={sectionStyles.separator} />
           <SettingItem

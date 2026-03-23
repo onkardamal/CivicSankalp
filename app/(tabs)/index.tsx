@@ -1,9 +1,10 @@
 import React, { useCallback, useState, useMemo, useRef, useEffect } from 'react';
-import { View, Text, StyleSheet, FlatList, Pressable, RefreshControl, Platform, TextInput } from 'react-native';
+import { View, Text, StyleSheet, FlatList, Pressable, RefreshControl, Platform, TextInput, ActivityIndicator, Dimensions } from 'react-native';
+import MapView, { Marker } from 'react-native-maps';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { MaterialCommunityIcons, Ionicons } from '@expo/vector-icons';
 import { LinearGradient } from 'expo-linear-gradient';
-import { useQuery } from '@tanstack/react-query';
+import { useQuery, useInfiniteQuery } from '@tanstack/react-query';
 import { router } from 'expo-router';
 import * as Haptics from 'expo-haptics';
 import colors, { shadows } from '@/constants/colors';
@@ -42,14 +43,28 @@ export default function HomeScreen() {
   const webTopInset = Platform.OS === 'web' ? 67 : 0;
   const [search, setSearch] = useState('');
   const [debouncedSearch, setDebouncedSearch] = useState('');
+  const [viewMode, setViewMode] = useState<'list' | 'map'>('list');
   const [activeCategory, setActiveCategory] = useState<IssueCategory | 'all'>('all');
   const debounceTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
 
-  const { data: reports = [], isLoading, refetch } = useQuery({
+  const {
+    data,
+    isLoading,
+    refetch,
+    fetchNextPage,
+    hasNextPage,
+    isFetchingNextPage
+  } = useInfiniteQuery({
     queryKey: ['reports'],
     queryFn: getAllReports,
+    initialPageParam: 0,
+    getNextPageParam: (lastPage, allPages) => lastPage.length === 20 ? allPages.length * 20 : undefined,
     staleTime: 0,
   });
+
+  const reports: Report[] = useMemo(() => {
+    return data?.pages.flat() || [];
+  }, [data]);
 
   const handleSearchChange = useCallback((text: string) => {
     setSearch(text);
@@ -188,10 +203,26 @@ export default function HomeScreen() {
       </View>
 
       <View style={headerStyles.sectionHeader}>
-        <Text style={headerStyles.sectionTitle}>
-          {activeCategory === 'all' && !debouncedSearch ? 'Recent Reports' : 'Results'}
-        </Text>
-        <Text style={headerStyles.sectionCount}>{filteredReports.length} found</Text>
+        <View>
+          <Text style={headerStyles.sectionTitle}>
+            {activeCategory === 'all' && !debouncedSearch ? 'Recent Reports' : 'Results'}
+          </Text>
+          <Text style={headerStyles.sectionCount}>{filteredReports.length} found</Text>
+        </View>
+        <View style={headerStyles.viewToggleContainer}>
+          <Pressable
+            style={[headerStyles.viewToggleBtn, viewMode === 'list' && headerStyles.viewToggleBtnActive]}
+            onPress={() => setViewMode('list')}
+          >
+            <Ionicons name="list" size={18} color={viewMode === 'list' ? '#fff' : colors.textSecondary} />
+          </Pressable>
+          <Pressable
+            style={[headerStyles.viewToggleBtn, viewMode === 'map' && headerStyles.viewToggleBtnActive]}
+            onPress={() => setViewMode('map')}
+          >
+            <Ionicons name="map" size={18} color={viewMode === 'map' ? '#fff' : colors.textSecondary} />
+          </Pressable>
+        </View>
       </View>
     </View>
   );
@@ -242,22 +273,57 @@ export default function HomeScreen() {
 
   return (
     <View style={styles.container}>
-      <FlatList
-        data={filteredReports}
-        keyExtractor={(item) => item.id}
-        renderItem={({ item }) => (
-          <ReportCard report={item} onPress={() => router.push({ pathname: '/report/[id]', params: { id: item.id } })} />
-        )}
-        ListHeaderComponent={renderHeader}
-        ListEmptyComponent={renderEmpty}
-        refreshControl={
-          <RefreshControl refreshing={false} onRefresh={onRefresh} tintColor={colors.primary} />
-        }
-        contentContainerStyle={[styles.list, { paddingBottom: Platform.OS === 'web' ? 34 + 84 : 100 }]}
-        showsVerticalScrollIndicator={false}
-        scrollEnabled={!!reports.length || isLoading}
-        keyboardShouldPersistTaps="handled"
-      />
+      {viewMode === 'map' ? (
+        <View style={styles.mapContainer}>
+          {renderHeader()}
+          <View style={styles.mapWrapper}>
+            <MapView
+              style={StyleSheet.absoluteFillObject}
+              initialRegion={{
+                latitude: reports[0]?.latitude || 28.6139,
+                longitude: reports[0]?.longitude || 77.2090,
+                latitudeDelta: 0.1,
+                longitudeDelta: 0.1,
+              }}
+            >
+              {filteredReports.map(report => (
+                <Marker
+                  key={report.id}
+                  coordinate={{ latitude: report.latitude, longitude: report.longitude }}
+                  title={report.title}
+                  description={getCategoryInfo(report.category).label}
+                  pinColor={report.status === 'resolved' ? 'green' : report.status === 'in_progress' ? 'orange' : 'red'}
+                  onCalloutPress={() => router.push({ pathname: '/report/[id]', params: { id: report.id } })}
+                />
+              ))}
+            </MapView>
+          </View>
+        </View>
+      ) : (
+        <FlatList
+          data={filteredReports}
+          keyExtractor={(item) => item.id}
+          renderItem={({ item }) => (
+            <ReportCard report={item} onPress={() => router.push({ pathname: '/report/[id]', params: { id: item.id } })} />
+          )}
+          ListHeaderComponent={renderHeader}
+          ListEmptyComponent={renderEmpty}
+          refreshControl={
+            <RefreshControl refreshing={false} onRefresh={onRefresh} tintColor={colors.primary} />
+          }
+          contentContainerStyle={[styles.list, { paddingBottom: Platform.OS === 'web' ? 34 + 84 : 100 }]}
+          showsVerticalScrollIndicator={false}
+          scrollEnabled={!!reports.length || isLoading}
+          keyboardShouldPersistTaps="handled"
+          onEndReached={() => {
+            if (hasNextPage && !isFetchingNextPage) {
+              fetchNextPage();
+            }
+          }}
+          onEndReachedThreshold={0.5}
+          ListFooterComponent={isFetchingNextPage ? <ActivityIndicator style={{ margin: 20 }} color={colors.primary} /> : null}
+        />
+      )}
 
       <Pressable
         style={({ pressed }) => [fabStyles.fab, pressed && fabStyles.fabPressed]}
@@ -282,6 +348,8 @@ export default function HomeScreen() {
 const styles = StyleSheet.create({
   container: { flex: 1, backgroundColor: colors.background },
   list: { flexGrow: 1 },
+  mapContainer: { flex: 1 },
+  mapWrapper: { flex: 1, overflow: 'hidden', borderTopLeftRadius: 24, borderTopRightRadius: 24 },
 });
 
 const headerStyles = StyleSheet.create({
@@ -338,6 +406,12 @@ const headerStyles = StyleSheet.create({
   },
   sectionTitle: { fontSize: 18, fontFamily: 'Inter_600SemiBold', color: colors.text },
   sectionCount: { fontSize: 13, fontFamily: 'Inter_400Regular', color: colors.textSecondary },
+  viewToggleContainer: {
+    flexDirection: 'row', backgroundColor: colors.surface,
+    borderRadius: 8, padding: 2, borderWidth: 1, borderColor: colors.border,
+  },
+  viewToggleBtn: { paddingHorizontal: 10, paddingVertical: 6, borderRadius: 6 },
+  viewToggleBtnActive: { backgroundColor: colors.primary },
 });
 
 const emptyStyles = StyleSheet.create({
