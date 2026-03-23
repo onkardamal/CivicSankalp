@@ -1,0 +1,128 @@
+I've now read every important file. Let me compile the complete audit.
+
+This is a thorough, multi-dimensional analysis. Here's the full picture:
+
+CivicSankalp — Complete Pre-Launch Audit
+CRITICAL SECURITY / VULNERABILITIES
+#	Issue	Risk
+S1	Admin panel has zero authentication — anyone who knows /admin can update any report status	Critical
+S2	PATCH /api/citizens/:id has no ownership check — any client can overwrite any user's profile	Critical
+S3	No rate limiting on any endpoint — vulnerable to spam flooding and cost-bombing (AI calls)	High
+S4	Image validation bypass — large base64 payloads hit your server before reaching OpenAI; no server-side file size per-image check	High
+S5	No CORS policy — any website can silently call your API with a logged-in user's session	High
+S6	User identity is only a UUID in AsyncStorage — no server-side session or token; trivially impersonatable on jailbroken devices	Medium
+S7	No input length validation on the backend — frontend has maxLength=100 but server accepts unlimited strings	Medium
+S8	No CSRF protection on admin panel — cross-site requests can change report statuses	Medium
+TECHNICAL BUGS & CODE QUALITY
+#	Issue
+T1	users table (username/password) exists in schema but is never used — dead code, confusing
+T2	Phone number stored as plain text, never validated — accepts any string including garbage
+T3	Images stored as device-local URIs in the database — after an app reinstall, all image URIs are broken; images must be uploaded to cloud storage
+T4	No pagination on GET /api/reports — returns every report in one response; will collapse under load
+T5	AI analysis is non-blocking but no retry mechanism — if the AI call fails silently, the report stays at priority 5 forever with no indication
+T6	Race condition on points award — if the same status change fires twice, points are double-credited
+T7	Privacy setting text is factually wrong — says "Your data is stored locally on your device" but it's in PostgreSQL in the cloud
+T8	wardNumber field exists in both schema tables but is never populated or displayed
+T9	No duplicate report detection — identical or near-identical reports from the same user or nearby users pile up
+T10	Location defaults silently to Bengaluru — if location permission is denied, the user doesn't see a visible warning before submitting
+T11	Admin panel auto-refresh is every 30 seconds but no optimistic update — admin sees stale data for up to 30s after their own action
+T12	No offline support — form data is lost if connectivity drops mid-entry
+UI / UX
+#	Issue
+U1	No map view — civic reporting apps are fundamentally geographic; users and admins need to see issues on a map
+U2	Feed shows ALL reports from ALL users — no filtering by location, ward, or category on the home screen
+U3	No search in the feed — can't find a specific report
+U4	No upvote / "I have this too" feature — every duplicated issue becomes a new report instead of adding weight to an existing one
+U5	No way to withdraw or edit a submitted report — users are stuck with mistakes
+U6	No comments or follow-up thread on a report — citizens have no voice after submission
+U7	Location address shows raw coordinates when geocoding fails — confusing to non-technical users
+U8	No confirmation dialog before submitting — one tap and it's gone
+U9	Leaderboard shows full name and rank publicly — some users may not want this visibility
+U10	Profile page has stub settings — "Notifications", "Location", "Privacy" all open placeholder alerts
+U11	No visible status timeline on My Reports list — user must tap into each report to see its history
+U12	Category icons/labels are good but no priority indicator shown to citizens — AI score exists but is hidden
+U13	No app-level language selection — only English; India has 22 official languages
+U14	No accessibility support — no screen-reader labels, no dynamic text size, no high-contrast mode
+U15	Tab bar has no label under icons on some layouts — violates minimum touch-target / comprehension guidelines
+CONCEPTUAL / GOVERNANCE
+#	Issue
+G1	Reports are not routed to any specific department or ward — every report lands in one shared admin inbox with no ownership
+G2	No SLA / expected resolution time shown — citizens have no idea when to expect action
+G3	Citizens cannot confirm or dispute a "Resolved" status — a report can be marked resolved without the problem actually being fixed
+G4	Rejected reports give no appeal mechanism — citizen sees "Rejected" with a note but has no recourse
+G5	Gamification (points) can incentivize spam — no quality gate other than the AI image check
+G6	No emergency escalation path — a sinkhole or flood should trigger something beyond a pending report
+G7	Admin name defaults to "Municipal Admin" — no real accountability trail; different officers can't be distinguished
+G8	No department structure — roads, water, electricity, garbage all handled by different departments in reality
+G9	AI priority score is invisible to the admin's workflow — admin panel shows it but doesn't sort or filter by it by default
+G10	No mechanism for citizens to report progress/changes — e.g., "this is getting worse" or "partially fixed"
+SOCIAL / COMMUNITY
+#	Issue
+C1	Privacy: reporter's full name is shown on every report card — could expose citizens in sensitive situations
+C2	No anonymized reporting option — some people will not report if their name is visible
+C3	Leaderboard competitive framing may exclude citizens who can't report often (elderly, differently-abled)
+C4	No community awareness — no way to see if your neighbours have already reported the same issue
+C5	No social sharing — no way to share a report link externally (WhatsApp, etc.) to add community pressure
+LEGAL / REGULATORY (India-specific)
+#	Issue
+L1	No Privacy Policy — mandatory under India's DPDP Act 2023 (Digital Personal Data Protection Act) if you collect name, phone, and location
+L2	No Terms of Service / User Agreement — onboarding has only "By continuing, you agree to help make your city better" — not a real consent to data collection
+L3	No data retention policy or right to erasure — users cannot delete their account or data
+L4	No mechanism to link with official municipal APIs (e.g., BBMP, MCD, BMC e-governance portals)
+L5	No RTI (Right to Information) tracking — government apps must maintain audit trails per RTI Act 2005
+L6	Collecting phone numbers without consent checkbox — TRAI regulations require explicit consent
+L7	No grievance officer contact — required under India's IT Rules 2021 for platforms handling personal data
+TRANSPARENCY
+#	Issue
+TR1	No public resolution statistics — citizens can't see how well the municipality is performing overall
+TR2	Admin actions have no real author attribution — all show "Municipal Admin"
+TR3	AI reasoning is generated but not shown to citizens — they see a priority number with no explanation
+TR4	No public timeline commitment — no "this category of issue is typically resolved in X days"
+FIXES & IMPLEMENTATION PLAN
+Here is the prioritized build list, grouped into phases:
+
+Phase 1 — Security & Legal (must fix before any public launch)
+
+Add authentication to the admin panel (at minimum a static password env var, ideally login with sessions)
+Add ownership checks to all write API endpoints
+Add rate limiting (express-rate-limit) on all endpoints, especially AI-powered ones
+Fix the false privacy statement in Settings
+Add a real Privacy Policy page and Terms of Service screen (shown during onboarding with a checkbox)
+Add data deletion (account + all reports) capability
+Add consent checkbox for phone number collection
+Add CORS policy with allowed origins
+Add server-side input length validation mirroring frontend limits
+Add backend input sanitization
+Phase 2 — Core Missing Features
+
+Cloud image storage (upload images to an object store; store URLs not local URIs)
+Add pagination to reports API (cursor-based)
+Map view on the feed (cluster nearby reports)
+"I have this too" upvote on existing reports
+Citizen can confirm resolution or reopen a report
+Push notifications when report status changes
+Ward number auto-detection from GPS + ward boundary data
+Department routing based on category + ward
+Emergency flag for critical issues (flooding, structural collapse)
+Duplicate detection (nearby same-category reports within X meters)
+Phase 3 — Transparency & Governance
+
+Real admin user accounts with names (not just "Municipal Admin")
+Department-level views in admin panel
+SLA timers visible to citizens and admins
+Public statistics dashboard (average resolution time by category/ward)
+AI reasoning shown to citizens in a friendly format
+Admin response-rate accountability metrics
+Phase 4 — UX Polish & Accessibility
+
+Search + location/category filter on home feed
+Anonymous reporting option
+Comments/follow-up thread on reports
+Social sharing of report links
+Edit/withdraw report within 24 hours of submission
+Hindi language support (at minimum; can extend to other languages)
+WCAG 2.1 AA accessibility compliance
+Offline draft saving (save form locally, submit when back online)
+Animated skeleton loading states (already partially done, needs consistency)
+Confirmation dialog before submitting report
+That's the complete audit — 8 critical security issues, 12 technical bugs, 15 UX problems, 10 governance gaps, 5 social concerns, 7 legal requirements, and 4 transparency gaps. Would you like me to start building Phase 1 immediately, or prioritize specific items?
