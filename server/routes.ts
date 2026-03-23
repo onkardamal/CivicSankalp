@@ -17,10 +17,13 @@ async function analyzeWithAI(title: string, description: string, category: strin
 } | null> {
   try {
     const OpenAI = (await import("openai")).default;
-    const client = new OpenAI({ baseURL: process.env.OPENAI_API_BASE_URL, apiKey: process.env.OPENAI_API_KEY });
+    const client = new OpenAI({
+      baseURL: process.env.AI_INTEGRATIONS_OPENAI_BASE_URL,
+      apiKey: process.env.AI_INTEGRATIONS_OPENAI_API_KEY,
+    });
 
     const response = await client.chat.completions.create({
-      model: "gpt-5-mini",
+      model: "gpt-4o-mini",
       messages: [
         {
           role: "system",
