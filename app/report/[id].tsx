@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { View, Text, StyleSheet, ScrollView, Platform, Pressable, TextInput, ActivityIndicator, Share } from 'react-native';
+import { View, Text, StyleSheet, ScrollView, Platform, Pressable, TextInput, ActivityIndicator, Share, Alert } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { MaterialCommunityIcons } from '@expo/vector-icons';
 import { useLocalSearchParams, router } from 'expo-router';
@@ -9,15 +9,14 @@ import colors, { shadows } from '@/constants/colors';
 import {
   getReportById,
   getStatusUpdates,
-  voteOnReport,
-  unvoteReport,
+  upvoteReport,
   confirmReport,
   reopenReport,
   getComments,
   postComment,
   getPublicStats,
 } from '@/lib/data-store';
-import { ReportComment } from '@/lib/types';
+import { ReportComment, Report } from '@/lib/types';
 import { getCategoryInfo, STATUS_LABELS } from '@/constants/categories';
 import { getApiUrl } from '@/lib/query-client';
 import StatusBadge from '@/components/StatusBadge';
@@ -51,6 +50,12 @@ function timeAgo(dateStr: string): string {
   const days = Math.floor(hours / 24);
   if (days < 30) return `${days}d ago`;
   return `${Math.floor(days / 30)}mo ago`;
+}
+
+function viewerUpvotedReport(report: Report | undefined, uid: string | null | undefined): boolean {
+  if (!uid || !report) return false;
+  if (report.viewerHasUpvoted !== undefined) return report.viewerHasUpvoted;
+  return (report.upvotedBy ?? []).includes(uid);
 }
 
 function formatDate(dateStr: string): string {
@@ -93,12 +98,12 @@ const infoStyles = StyleSheet.create({
 export default function ReportDetailScreen() {
   const { id } = useLocalSearchParams<{ id: string }>();
   const insets = useSafeAreaInsets();
-  const { user } = useAuth();
+  const { user, userId } = useAuth();
   const qc = useQueryClient();
 
   const { data: report, isLoading: reportLoading, isError: reportError } = useQuery({
-    queryKey: ['report', id],
-    queryFn: () => getReportById(id),
+    queryKey: ['report', id, userId],
+    queryFn: () => getReportById(String(id), userId),
     enabled: !!id,
     staleTime: 0,
   });
@@ -129,33 +134,44 @@ export default function ReportDetailScreen() {
   });
 
   const upvoteCount = localUpvoteCount ?? (report?.upvoteCount ?? 0);
-  const upvoted = localUpvoted ?? (user?.id ? (report?.upvotedBy ?? []).includes(user.id) : false);
+  const upvoted = localUpvoted ?? viewerUpvotedReport(report, userId);
 
   const upvoteMutation = useMutation({
-    mutationFn: () => upvoted ? unvoteReport(id, user!.id) : voteOnReport(id, user!.id),
+    mutationFn: () => upvoteReport(String(id), userId!),
     onMutate: () => {
-      setLocalUpvoted(!upvoted);
-      setLocalUpvoteCount(upvoted ? Math.max(0, upvoteCount - 1) : upvoteCount + 1);
+      const was = localUpvoted ?? viewerUpvotedReport(report, userId);
+      const prevCount = localUpvoteCount ?? (report?.upvoteCount ?? 0);
+      setLocalUpvoted(!was);
+      setLocalUpvoteCount(was ? Math.max(0, prevCount - 1) : prevCount + 1);
+      return { was, prevCount };
     },
     onSuccess: (data) => {
       setLocalUpvoteCount(data.upvoteCount);
       setLocalUpvoted(data.upvoted);
       qc.invalidateQueries({ queryKey: ['reports'] });
+      qc.invalidateQueries({ queryKey: ['report', id] });
     },
-    onError: () => {
-      setLocalUpvoted(null);
-      setLocalUpvoteCount(null);
+    onError: (err, _vars, ctx) => {
+      if (ctx) {
+        setLocalUpvoted(ctx.was);
+        setLocalUpvoteCount(ctx.prevCount);
+      } else {
+        setLocalUpvoted(null);
+        setLocalUpvoteCount(null);
+      }
+      const msg = err instanceof Error ? err.message : 'Check your connection and try again.';
+      Alert.alert('Could not update vote', msg);
     },
   });
 
   const handleUpvote = () => {
-    if (!user?.id) return;
+    if (!userId || upvoteMutation.isPending) return;
     if (Platform.OS !== 'web') Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium);
     upvoteMutation.mutate();
   };
 
   const confirmMutation = useMutation({
-    mutationFn: () => confirmReport(id, user!.id),
+    mutationFn: () => confirmReport(id, userId!),
     onSuccess: () => {
       qc.invalidateQueries({ queryKey: ['report', id] });
       qc.invalidateQueries({ queryKey: ['statusUpdates', id] });
@@ -163,7 +179,7 @@ export default function ReportDetailScreen() {
   });
 
   const reopenMutation = useMutation({
-    mutationFn: (note?: string) => reopenReport(id, user!.id, note),
+    mutationFn: (note?: string) => reopenReport(id, userId!, note),
     onSuccess: () => {
       qc.invalidateQueries({ queryKey: ['report', id] });
       qc.invalidateQueries({ queryKey: ['statusUpdates', id] });
@@ -173,7 +189,7 @@ export default function ReportDetailScreen() {
   });
 
   const commentMutation = useMutation({
-    mutationFn: (body: string) => postComment(id, user!.id, body),
+    mutationFn: (body: string) => postComment(id, userId!, body),
     onSuccess: () => {
       qc.invalidateQueries({ queryKey: ['comments', id] });
       setCommentText('');
@@ -204,7 +220,7 @@ export default function ReportDetailScreen() {
 
   const catInfo = getCategoryInfo(report.category);
   const priorityColor = report.priority >= 8 ? colors.error : report.priority >= 6 ? '#F59E0B' : colors.accent;
-  const isOwner = user?.id && report.reporterId === user.id;
+  const isOwner = !!userId && report.reporterId === userId;
   const displayReporter = report.isAnonymous ? 'Anonymous Citizen' : report.reporterName;
 
   const handleWithdrawn = () => {
@@ -278,13 +294,15 @@ export default function ReportDetailScreen() {
         <Text style={detailStyles.dot}>  ·  </Text>
         <Text style={detailStyles.dateLabel}>{formatDate(report.createdAt)}</Text>
         <View style={{ flex: 1 }} />
-        {user?.id && (
+        {userId && (
           <Pressable
             onPress={handleUpvote}
+            disabled={upvoteMutation.isPending}
             style={({ pressed }) => [
               detailStyles.upvoteBtn,
               upvoted && detailStyles.upvoteBtnActive,
               pressed && { opacity: 0.7 },
+              upvoteMutation.isPending && { opacity: 0.7 },
             ]}
             hitSlop={8}
             accessibilityRole="button"
@@ -418,7 +436,7 @@ export default function ReportDetailScreen() {
         </View>
       )}
 
-      {isOwner && user?.id && (
+      {isOwner && userId && (
         <View style={detailStyles.ownerSection}>
           <Text style={detailStyles.sectionTitle}>Your Report</Text>
           <View style={detailStyles.ownerCard}>
@@ -429,7 +447,7 @@ export default function ReportDetailScreen() {
             </Text>
             <WithdrawButton
               report={report}
-              userId={user.id}
+              userId={userId}
               onWithdrawn={handleWithdrawn}
               compact
             />
@@ -437,7 +455,7 @@ export default function ReportDetailScreen() {
         </View>
       )}
 
-      {isOwner && user?.id && report.status === 'resolved' && (
+      {isOwner && userId && report.status === 'resolved' && (
         <View style={detailStyles.feedbackSection}>
           <Text style={detailStyles.sectionTitle}>Was this resolved?</Text>
           {report.citizenFeedback ? (
@@ -541,7 +559,7 @@ export default function ReportDetailScreen() {
             </View>
           </View>
         ))}
-        {user?.id && (
+        {userId && (
           <View style={detailStyles.commentInputRow}>
             <TextInput
               style={detailStyles.commentInput}

@@ -1,5 +1,5 @@
-import React, { useState } from 'react';
-import { View, Text, StyleSheet, Pressable, Platform } from 'react-native';
+import React, { useState, useEffect } from 'react';
+import { View, Text, StyleSheet, Pressable, Platform, Alert } from 'react-native';
 import { MaterialCommunityIcons } from '@expo/vector-icons';
 import { Image } from 'expo-image';
 import * as Haptics from 'expo-haptics';
@@ -8,7 +8,7 @@ import colors, { shadows } from '@/constants/colors';
 import { Report } from '@/lib/types';
 import { getCategoryInfo } from '@/constants/categories';
 import { getApiUrl } from '@/lib/query-client';
-import { voteOnReport, unvoteReport } from '@/lib/data-store';
+import { upvoteReport } from '@/lib/data-store';
 import { useAuth } from '@/lib/auth-context';
 import StatusBadge from './StatusBadge';
 import CategoryIcon from './CategoryIcon';
@@ -39,6 +39,12 @@ function timeAgo(dateStr: string): string {
   return `${Math.floor(days / 30)}mo ago`;
 }
 
+function isUpvotedByViewer(report: Report, uid: string | null): boolean {
+  if (!uid) return false;
+  if (report.viewerHasUpvoted !== undefined) return report.viewerHasUpvoted;
+  return (report.upvotedBy ?? []).includes(uid);
+}
+
 export default function ReportCard({ report, onPress }: { report: Report; onPress: () => void }) {
   const catInfo = getCategoryInfo(report.category);
   const { userId } = useAuth();
@@ -49,31 +55,48 @@ export default function ReportCard({ report, onPress }: { report: Report; onPres
     : colors.status[report.status]?.icon ?? colors.primary;
 
   const [localUpvoteCount, setLocalUpvoteCount] = useState(report.upvoteCount ?? 0);
-  const [localUpvoted, setLocalUpvoted] = useState(
-    userId ? (report.upvotedBy ?? []).includes(userId) : false
-  );
+  const [localUpvoted, setLocalUpvoted] = useState(() => isUpvotedByViewer(report, userId));
+
+  useEffect(() => {
+    setLocalUpvoted(isUpvotedByViewer(report, userId));
+    setLocalUpvoteCount(report.upvoteCount ?? 0);
+  }, [
+    report.id,
+    report.updatedAt,
+    report.upvoteCount,
+    report.viewerHasUpvoted,
+    userId,
+    (report.upvotedBy ?? []).join(','),
+  ]);
 
   const voteMutation = useMutation({
-    mutationFn: () => localUpvoted ? unvoteReport(report.id, userId!) : voteOnReport(report.id, userId!),
+    // Single toggle endpoint (updates upvoted_by); avoids mismatch with /vote + report_votes
+    mutationFn: () => upvoteReport(report.id, userId!),
     onMutate: () => {
       const wasUpvoted = localUpvoted;
+      const prevCount = localUpvoteCount;
       setLocalUpvoted(!wasUpvoted);
       setLocalUpvoteCount(prev => wasUpvoted ? Math.max(0, prev - 1) : prev + 1);
+      return { wasUpvoted, prevCount };
     },
     onSuccess: (data) => {
       setLocalUpvoteCount(data.upvoteCount);
       setLocalUpvoted(data.upvoted);
       queryClient.invalidateQueries({ queryKey: ['reports'] });
     },
-    onError: () => {
-      setLocalUpvoted(localUpvoted);
-      setLocalUpvoteCount(report.upvoteCount ?? 0);
+    onError: (err, _vars, ctx) => {
+      if (ctx) {
+        setLocalUpvoted(ctx.wasUpvoted);
+        setLocalUpvoteCount(ctx.prevCount);
+      }
+      const msg = err instanceof Error ? err.message : 'Check your connection and try again.';
+      Alert.alert('Could not update vote', msg);
     },
   });
 
   const handleUpvote = (e: { stopPropagation?: () => void }) => {
     e.stopPropagation?.();
-    if (!userId) return;
+    if (!userId || voteMutation.isPending) return;
     if (Platform.OS !== 'web') {
       Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
     }
@@ -151,7 +174,13 @@ export default function ReportCard({ report, onPress }: { report: Report; onPres
         {userId && (
           <Pressable
             onPress={handleUpvote}
-            style={({ pressed }) => [styles.upvoteBtn, localUpvoted && styles.upvoteBtnActive, pressed && styles.upvoteBtnPressed]}
+            disabled={voteMutation.isPending}
+            style={({ pressed }) => [
+              styles.upvoteBtn,
+              localUpvoted && styles.upvoteBtnActive,
+              pressed && styles.upvoteBtnPressed,
+              voteMutation.isPending && { opacity: 0.7 },
+            ]}
             hitSlop={8}
           >
             <MaterialCommunityIcons

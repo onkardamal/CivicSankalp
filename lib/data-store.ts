@@ -15,7 +15,13 @@ async function apiFetch<T>(path: string): Promise<T> {
 
 export async function getUserProfile(userId: string): Promise<UserProfile | null> {
   try {
-    const data = await apiFetch<any>(`/api/citizens/${userId}`);
+    const url = new URL(`/api/citizens/${userId}`, getApiUrl());
+    const res = await fetch(url.toString(), {
+      credentials: 'include',
+      headers: { 'X-User-Id': userId },
+    });
+    if (!res.ok) return null;
+    const data = await res.json();
     return mapProfile(data);
   } catch {
     return null;
@@ -57,11 +63,19 @@ export async function deleteAccount(userId: string): Promise<void> {
   await apiRequest('DELETE', `/api/citizens/${userId}`, undefined, { 'X-User-Id': userId });
 }
 
-export async function getAllReports({ pageParam = 0 }: { pageParam?: number }): Promise<Report[]> {
+export async function getAllReports({
+  pageParam = 0,
+  viewerId,
+}: {
+  pageParam?: number;
+  viewerId?: string | null;
+} = {}): Promise<Report[]> {
   const url = new URL('/api/reports', getApiUrl());
   url.searchParams.set('limit', '20');
   url.searchParams.set('offset', pageParam.toString());
-  const res = await fetch(url.toString(), { credentials: 'include' });
+  const headers: Record<string, string> = {};
+  if (viewerId) headers['X-User-Id'] = viewerId;
+  const res = await fetch(url.toString(), { credentials: 'include', headers });
   if (!res.ok) throw new Error('Failed to fetch reports');
   const data = await res.json();
   return data.map(mapReport);
@@ -70,15 +84,23 @@ export async function getAllReports({ pageParam = 0 }: { pageParam?: number }): 
 export async function getMyReports(userId: string): Promise<Report[]> {
   const url = new URL(`/api/reports/mine`, getApiUrl());
   url.searchParams.set('reporterId', userId);
-  const res = await fetch(url.toString(), { credentials: 'include' });
+  const res = await fetch(url.toString(), {
+    credentials: 'include',
+    headers: { 'X-User-Id': userId },
+  });
   if (!res.ok) throw new Error('Failed to fetch reports');
   const data = await res.json();
   return data.map(mapReport);
 }
 
-export async function getReportById(id: string): Promise<Report | undefined> {
+export async function getReportById(id: string, viewerId?: string | null): Promise<Report | undefined> {
   try {
-    const data = await apiFetch<any>(`/api/reports/${id}`);
+    const url = new URL(`/api/reports/${id}`, getApiUrl());
+    const headers: Record<string, string> = {};
+    if (viewerId) headers['X-User-Id'] = viewerId;
+    const res = await fetch(url.toString(), { credentials: 'include', headers });
+    if (!res.ok) return undefined;
+    const data = await res.json();
     return mapReport(data);
   } catch {
     return undefined;
@@ -103,7 +125,7 @@ export async function createReport(input: {
   if (input.ignoreDuplicate) urlParams.set('ignoreDuplicate', 'true');
   const route = '/api/reports' + (urlParams.toString() ? `?${urlParams.toString()}` : '');
   
-  const res = await apiRequest('POST', route, input);
+  const res = await apiRequest('POST', route, input, { 'X-User-Id': input.reporterId });
   const data = await res.json();
   return {
     report: mapReport(data.report),
@@ -279,6 +301,7 @@ function mapReport(d: any): Report {
     isEmergency: d.isEmergency ?? d.is_emergency ?? false,
     upvoteCount: d.upvoteCount ?? d.upvote_count ?? 0,
     upvotedBy: d.upvotedBy ?? d.upvoted_by ?? [],
+    viewerHasUpvoted: d.viewerHasUpvoted,
     citizenFeedback: d.citizenFeedback ?? d.citizen_feedback ?? null,
     citizenFeedbackNote: d.citizenFeedbackNote ?? d.citizen_feedback_note ?? null,
     citizenFeedbackAt: d.citizenFeedbackAt ?? d.citizen_feedback_at ?? null,

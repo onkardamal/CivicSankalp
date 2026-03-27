@@ -6,7 +6,7 @@ import * as fs from "node:fs";
 import * as path from "node:path";
 import { storage } from "./storage";
 import { db } from "./storage";
-import { reports, reportVotes } from "../shared/schema";
+import { reports, reportVotes, type Report } from "../shared/schema";
 import { eq, and } from "drizzle-orm";
 
 const UPLOADS_DIR = path.resolve(process.cwd(), "uploads", "public");
@@ -69,9 +69,17 @@ const adminLoginLimiter = rateLimit({
 function getAdminToken(): string | null {
   const pw = process.env.ADMIN_PASSWORD;
   if (!pw) return null;
-  return createHmac("sha256", process.env.SESSION_SECRET || "civicsankalp-secret-key")
-    .update(pw)
-    .digest("hex");
+  const secret = process.env.SESSION_SECRET?.trim();
+  if (process.env.NODE_ENV === "production") {
+    if (!secret || secret.length < 32) {
+      console.error(
+        "[CivicSankalp] Admin auth disabled: set SESSION_SECRET (32+ random bytes) in production.",
+      );
+      return null;
+    }
+  }
+  const key = secret || "dev-only-civicsankalp-secret-not-for-production";
+  return createHmac("sha256", key).update(pw).digest("hex");
 }
 
 function requireAdmin(req: Request, res: Response, next: NextFunction): void {
@@ -105,9 +113,45 @@ function requireAdmin(req: Request, res: Response, next: NextFunction): void {
 
 // ─── Citizen Ownership Check ──────────────────────────────────────────────────
 
+function normalizeCitizenId(raw: string | undefined): string | undefined {
+  if (typeof raw !== "string") return undefined;
+  const t = raw.trim();
+  if (!t || t === "undefined" || t === "null" || t.length > 120) return undefined;
+  return t;
+}
+
+/** Never use String(req.headers["x-user-id"]) — String(undefined) is the truthy string\"undefined\". */
+function parseViewerUserId(req: Request): string | undefined {
+  const raw = req.headers["x-user-id"];
+  if (raw == null) return undefined;
+  if (Array.isArray(raw)) return normalizeCitizenId(raw[0]);
+  return normalizeCitizenId(raw);
+}
+
+/**
+ * Public / citizen API: hide anonymous reporter identity from other users; strip voter id list when anonymous.
+ */
+function sanitizeReportForViewer(report: Report, viewerId: string | undefined): Report & { viewerHasUpvoted?: boolean } {
+  const v = viewerId?.trim();
+  const ub = report.upvotedBy ?? [];
+  const viewerHasUpvoted = v ? ub.includes(v) : false;
+
+  if (report.isAnonymous && v !== report.reporterId) {
+    const { upvotedBy: _ub, ...rest } = report;
+    return {
+      ...rest,
+      reporterId: "",
+      reporterName: "Anonymous Citizen",
+      viewerHasUpvoted,
+    };
+  }
+
+  return { ...report, viewerHasUpvoted };
+}
+
 function requireCitizenOwnership(req: Request, res: Response, next: NextFunction): void {
-  const userId = String(req.headers["x-user-id"]);
-  if (!userId || userId.trim() !== String(req.params.id)) {
+  const userId = parseViewerUserId(req);
+  if (!userId || userId !== String(req.params.id).trim()) {
     res.status(403).json({ error: "You can only modify your own profile" });
     return;
   }
@@ -312,9 +356,23 @@ export async function registerRoutes(app: Express): Promise<Server> {
 
   app.get("/api/citizens/:id", async (req: Request, res: Response) => {
     try {
-      const profile = await storage.getCitizenProfile(String(req.params.id));
+      const viewer = parseViewerUserId(req);
+      const id = String(req.params.id).trim();
+      const profile = await storage.getCitizenProfile(id);
       if (!profile) return res.status(404).json({ error: "Profile not found" });
-      res.json(profile);
+      if (viewer === id) {
+        res.json(profile);
+        return;
+      }
+      res.json({
+        id: profile.id,
+        fullName: profile.fullName,
+        impactPoints: profile.impactPoints,
+        totalReports: profile.totalReports,
+        resolvedReports: profile.resolvedReports,
+        wardNumber: profile.wardNumber,
+        createdAt: profile.createdAt,
+      });
     } catch (e: any) {
       res.status(500).json({ error: e.message });
     }
@@ -457,10 +515,11 @@ export async function registerRoutes(app: Express): Promise<Server> {
 
   app.get("/api/reports", async (req: Request, res: Response) => {
     try {
-      const limit = parseInt(req.query.limit as string) || 50;
-      const offset = parseInt(req.query.offset as string) || 0;
+      const limit = Math.min(Math.max(parseInt(req.query.limit as string, 10) || 50, 1), 100);
+      const offset = Math.max(parseInt(req.query.offset as string, 10) || 0, 0);
+      const viewer = parseViewerUserId(req);
       const all = await storage.getAllReports(limit, offset);
-      res.json(all);
+      res.json(all.map((r) => sanitizeReportForViewer(r, viewer)));
     } catch (e: any) {
       res.status(500).json({ error: e.message });
     }
@@ -468,10 +527,14 @@ export async function registerRoutes(app: Express): Promise<Server> {
 
   app.get("/api/reports/mine", async (req: Request, res: Response) => {
     try {
-      const reporterId = req.query.reporterId as string;
+      const viewer = parseViewerUserId(req);
+      const reporterId = normalizeCitizenId(req.query.reporterId as string);
       if (!reporterId) return res.status(400).json({ error: "reporterId required" });
+      if (!viewer || viewer !== reporterId) {
+        return res.status(403).json({ error: "X-User-Id must match reporterId to list your reports" });
+      }
       const mine = await storage.getMyReports(reporterId);
-      res.json(mine);
+      res.json(mine.map((r) => sanitizeReportForViewer(r, viewer)));
     } catch (e: any) {
       res.status(500).json({ error: e.message });
     }
@@ -481,7 +544,8 @@ export async function registerRoutes(app: Express): Promise<Server> {
     try {
       const report = await storage.getReportById(String(req.params.id));
       if (!report) return res.status(404).json({ error: "Report not found" });
-      res.json(report);
+      const viewer = parseViewerUserId(req);
+      res.json(sanitizeReportForViewer(report, viewer));
     } catch (e: any) {
       res.status(500).json({ error: e.message });
     }
@@ -512,6 +576,15 @@ export async function registerRoutes(app: Express): Promise<Server> {
         return res.status(400).json({ error: "Invalid coordinates" });
       }
 
+      const authenticatedReporterId = normalizeCitizenId(typeof reporterId === "string" ? reporterId : "");
+      if (!authenticatedReporterId) {
+        return res.status(400).json({ error: "Invalid reporterId" });
+      }
+      const submitter = parseViewerUserId(req);
+      if (!submitter || submitter !== authenticatedReporterId) {
+        return res.status(403).json({ error: "X-User-Id header must match reporterId" });
+      }
+
       // Duplicate detection (within ~500m and 48 hours)
       const radiusDeg = 0.005;
       const recentReports = await storage.findNearbyRecentReports(latitude, longitude, radiusDeg);
@@ -524,7 +597,7 @@ export async function registerRoutes(app: Express): Promise<Server> {
         });
       }
 
-      const citizenProfile = await storage.getCitizenProfile(reporterId);
+      const citizenProfile = await storage.getCitizenProfile(authenticatedReporterId);
       if (!citizenProfile) return res.status(404).json({ error: "Citizen profile not found" });
 
       const id = randomUUID();
@@ -542,7 +615,7 @@ export async function registerRoutes(app: Express): Promise<Server> {
         address: sanitizeString(address || "Unknown location", 500),
         wardNumber: normalizedWard,
         imageUris: Array.isArray(imageUris) ? imageUris.slice(0, 5) : [],
-        reporterId,
+        reporterId: authenticatedReporterId,
         reporterName: citizenProfile.fullName,
         isAnonymous: isAnonymous === true,
         isEmergency: isEmergency === true,
@@ -558,7 +631,7 @@ export async function registerRoutes(app: Express): Promise<Server> {
         isAdminUpdate: false,
       });
 
-      await storage.updateCitizenProfile(reporterId, {
+      await storage.updateCitizenProfile(authenticatedReporterId, {
         impactPoints: citizenProfile.impactPoints + POINTS_FOR_REPORT,
         totalReports: citizenProfile.totalReports + 1,
       });
@@ -577,8 +650,11 @@ export async function registerRoutes(app: Express): Promise<Server> {
         }
       }).catch(() => {});
 
-      const updatedProfile = await storage.getCitizenProfile(reporterId);
-      res.json({ report, citizen: updatedProfile });
+      const updatedProfile = await storage.getCitizenProfile(authenticatedReporterId);
+      res.json({
+        report: sanitizeReportForViewer(report, submitter),
+        citizen: updatedProfile,
+      });
     } catch (e: any) {
       res.status(500).json({ error: e.message });
     }
@@ -587,7 +663,7 @@ export async function registerRoutes(app: Express): Promise<Server> {
   // Citizen withdraw: delete own pending report within 24h
   app.delete("/api/reports/:id/withdraw", async (req: Request, res: Response) => {
     try {
-      const userId = String(req.headers["x-user-id"]);
+      const userId = parseViewerUserId(req);
       if (!userId) return res.status(403).json({ error: "X-User-Id header required" });
 
       const report = await storage.getReportById(String(req.params.id));
@@ -622,7 +698,7 @@ export async function registerRoutes(app: Express): Promise<Server> {
   // Community upvote: toggle "me too" for a report
   app.post("/api/reports/:id/upvote", async (req: Request, res: Response) => {
     try {
-      const userId = String(req.headers["x-user-id"]);
+      const userId = parseViewerUserId(req);
       if (!userId) return res.status(403).json({ error: "X-User-Id header required" });
 
       const report = await storage.getReportById(String(req.params.id));
@@ -640,6 +716,20 @@ export async function registerRoutes(app: Express): Promise<Server> {
         updatedAt: new Date(),
       } as object).where(eq(reports.id, String(req.params.id)));
 
+      // Keep report_votes in sync with upvoted_by (POST /vote used same table; avoids split-brain state)
+      const rid = String(req.params.id);
+      if (alreadyUpvoted) {
+        await db
+          .delete(reportVotes)
+          .where(and(eq(reportVotes.reportId, rid), eq(reportVotes.citizenId, userId)));
+      } else {
+        try {
+          await db.insert(reportVotes).values({ reportId: rid, citizenId: userId });
+        } catch {
+          /* duplicate row or race; upvoted_by is still authoritative */
+        }
+      }
+
       res.json({
         upvoteCount: newUpvotedBy.length,
         upvoted: !alreadyUpvoted,
@@ -652,7 +742,7 @@ export async function registerRoutes(app: Express): Promise<Server> {
   // GET vote status for a report (is citizen voted?)
   app.get("/api/reports/:id/vote-status", async (req: Request, res: Response) => {
     try {
-      const userId = String(req.headers["x-user-id"]);
+      const userId = parseViewerUserId(req);
       if (!userId) return res.json({ voted: false, voteCount: 0 });
 
       const [vote] = await db
@@ -672,7 +762,7 @@ export async function registerRoutes(app: Express): Promise<Server> {
   // POST vote (me too)
   app.post("/api/reports/:id/vote", async (req: Request, res: Response) => {
     try {
-      const userId = String(req.headers["x-user-id"]);
+      const userId = parseViewerUserId(req);
       if (!userId) return res.status(403).json({ error: "X-User-Id header required" });
 
       const report = await storage.getReportById(String(req.params.id));
@@ -711,7 +801,7 @@ export async function registerRoutes(app: Express): Promise<Server> {
   // DELETE vote (withdraw me too)
   app.delete("/api/reports/:id/vote", async (req: Request, res: Response) => {
     try {
-      const userId = String(req.headers["x-user-id"]);
+      const userId = parseViewerUserId(req);
       if (!userId) return res.status(403).json({ error: "X-User-Id header required" });
 
       const report = await storage.getReportById(String(req.params.id));
@@ -739,7 +829,7 @@ export async function registerRoutes(app: Express): Promise<Server> {
   // Citizen feedback on resolved report (confirm/dispute)
   app.post("/api/reports/:id/feedback", async (req: Request, res: Response) => {
     try {
-      const userId = String(req.headers["x-user-id"]);
+      const userId = parseViewerUserId(req);
       if (!userId) return res.status(403).json({ error: "X-User-Id header required" });
 
       const report = await storage.getReportById(String(req.params.id));
@@ -764,7 +854,7 @@ export async function registerRoutes(app: Express): Promise<Server> {
       }).where(eq(reports.id, String(req.params.id)));
 
       const updated = await storage.getReportById(String(req.params.id));
-      res.json(updated);
+      res.json(updated ? sanitizeReportForViewer(updated, userId) : updated);
     } catch (e: any) {
       res.status(500).json({ error: e.message });
     }
@@ -773,7 +863,7 @@ export async function registerRoutes(app: Express): Promise<Server> {
   // Reopen a resolved report
   app.post("/api/reports/:id/reopen", async (req: Request, res: Response) => {
     try {
-      const userId = String(req.headers["x-user-id"]);
+      const userId = parseViewerUserId(req);
       if (!userId) return res.status(403).json({ error: "X-User-Id header required" });
 
       const report = await storage.getReportById(String(req.params.id));
@@ -806,7 +896,7 @@ export async function registerRoutes(app: Express): Promise<Server> {
       });
 
       const updated = await storage.getReportById(String(req.params.id));
-      res.json(updated);
+      res.json(updated ? sanitizeReportForViewer(updated, userId) : updated);
     } catch (e: any) {
       res.status(500).json({ error: e.message });
     }
@@ -815,7 +905,7 @@ export async function registerRoutes(app: Express): Promise<Server> {
   // Confirm a resolved report
   app.post("/api/reports/:id/confirm-resolved", async (req: Request, res: Response) => {
     try {
-      const userId = String(req.headers["x-user-id"]);
+      const userId = parseViewerUserId(req);
       if (!userId) return res.status(403).json({ error: "X-User-Id header required" });
 
       const report = await storage.getReportById(String(req.params.id));
@@ -847,7 +937,7 @@ export async function registerRoutes(app: Express): Promise<Server> {
       });
 
       const updated = await storage.getReportById(String(req.params.id));
-      res.json(updated);
+      res.json(updated ? sanitizeReportForViewer(updated, userId) : updated);
     } catch (e: any) {
       res.status(500).json({ error: e.message });
     }
@@ -856,13 +946,22 @@ export async function registerRoutes(app: Express): Promise<Server> {
   // Get comments for a report
   app.get("/api/reports/:id/comments", async (req: Request, res: Response) => {
     try {
+      const report = await storage.getReportById(String(req.params.id));
+      if (!report) return res.status(404).json({ error: "Report not found" });
+      const viewer = parseViewerUserId(req);
       const { reportComments } = await import("../shared/schema");
       const { asc } = await import("drizzle-orm");
-      const comments = await db
+      const rows = await db
         .select()
         .from(reportComments)
         .where(eq(reportComments.reportId, String(req.params.id)))
         .orderBy(asc(reportComments.createdAt));
+      const comments = rows.map((c) => {
+        if (report.isAnonymous && c.authorId === report.reporterId && viewer !== report.reporterId) {
+          return { ...c, authorId: "" };
+        }
+        return c;
+      });
       res.json(comments);
     } catch (e: any) {
       res.status(500).json({ error: e.message });
@@ -872,7 +971,7 @@ export async function registerRoutes(app: Express): Promise<Server> {
   // Post a comment on a report
   app.post("/api/reports/:id/comments", async (req: Request, res: Response) => {
     try {
-      const userId = String(req.headers["x-user-id"]);
+      const userId = parseViewerUserId(req);
       if (!userId) return res.status(403).json({ error: "X-User-Id header required" });
 
       const report = await storage.getReportById(String(req.params.id));

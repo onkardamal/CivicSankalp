@@ -3,6 +3,9 @@ import { View, Text, StyleSheet } from 'react-native';
 
 export const Marker = () => null;
 
+/** Stub so native `import { PROVIDER_GOOGLE } from '@/components/MapView'` resolves on web. */
+export const PROVIDER_GOOGLE = undefined;
+
 export default function MapView({ children, style }: any) {
   return (
     <View style={[styles.container, style]}>

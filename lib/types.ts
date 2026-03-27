@@ -34,6 +34,8 @@ export interface Report {
   isEmergency?: boolean;
   upvoteCount: number;
   upvotedBy: string[];
+  /** When API omits upvotedBy (e.g. anonymous reports), server sends this for the viewer */
+  viewerHasUpvoted?: boolean;
   citizenFeedback?: 'confirmed' | 'disputed' | null;
   citizenFeedbackNote?: string | null;
   citizenFeedbackAt?: string | null;

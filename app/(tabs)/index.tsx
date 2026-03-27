@@ -1,6 +1,6 @@
 import React, { useCallback, useState, useMemo, useRef, useEffect } from 'react';
 import { View, Text, StyleSheet, FlatList, Pressable, RefreshControl, Platform, TextInput, ActivityIndicator } from 'react-native';
-import MapView, { Marker } from '@/components/MapView';
+import MapView, { Marker, PROVIDER_GOOGLE } from '@/components/MapView';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { MaterialCommunityIcons, Ionicons } from '@expo/vector-icons';
 import { LinearGradient } from 'expo-linear-gradient';
@@ -40,7 +40,7 @@ const statsStyles = StyleSheet.create({
 export default function HomeScreen() {
   const insets = useSafeAreaInsets();
   const queryClient = useQueryClient();
-  const { user, refreshUser } = useAuth();
+  const { user, userId, refreshUser } = useAuth();
   const webTopInset = Platform.OS === 'web' ? 67 : 0;
   const [search, setSearch] = useState('');
   const [debouncedSearch, setDebouncedSearch] = useState('');
@@ -58,8 +58,8 @@ export default function HomeScreen() {
     hasNextPage,
     isFetchingNextPage
   } = useInfiniteQuery({
-    queryKey: ['reports'],
-    queryFn: getAllReports,
+    queryKey: ['reports', userId ?? 'guest'],
+    queryFn: ({ pageParam }) => getAllReports({ pageParam, viewerId: userId }),
     initialPageParam: 0,
     getNextPageParam: (lastPage, allPages) => lastPage.length === 20 ? allPages.length * 20 : undefined,
     staleTime: 0,
@@ -418,6 +418,7 @@ export default function HomeScreen() {
           <View style={styles.mapWrapper}>
             <MapView
               style={StyleSheet.absoluteFillObject}
+              provider={Platform.OS === 'android' ? PROVIDER_GOOGLE : undefined}
               initialRegion={{
                 latitude: reports[0]?.latitude || 28.6139,
                 longitude: reports[0]?.longitude || 77.2090,
@@ -432,6 +433,7 @@ export default function HomeScreen() {
                   title={report.title}
                   description={getCategoryInfo(report.category).label}
                   pinColor={report.status === 'resolved' ? 'green' : report.status === 'in_progress' ? 'orange' : 'red'}
+                  onPress={() => router.push({ pathname: '/report/[id]', params: { id: report.id } })}
                   onCalloutPress={() => router.push({ pathname: '/report/[id]', params: { id: report.id } })}
                 />
               ))}

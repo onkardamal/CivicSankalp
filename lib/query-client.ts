@@ -23,7 +23,11 @@ export function getApiUrl(): string {
   // Mobile development fallback (Expo Go local IP resolution)
   const hostUri = Constants.expoConfig?.hostUri;
   if (hostUri) {
-    const devHost = hostUri.split(':')[0];
+    let devHost = hostUri.split(':')[0];
+    // Android emulator cannot reach the dev machine via localhost/127.0.0.1
+    if (Platform.OS === 'android' && (devHost === 'localhost' || devHost === '127.0.0.1')) {
+      devHost = '10.0.2.2';
+    }
     return `http://${devHost}:5000/`;
   }
 
@@ -96,7 +100,14 @@ export const queryClient = new QueryClient({
       refetchInterval: false,
       refetchOnWindowFocus: false,
       staleTime: Infinity,
-      retry: false,
+      /** One retry helps flaky mobile / dev tunnels without hiding real failures */
+      retry: (failureCount, error) => {
+        if (failureCount >= 2) return false;
+        const msg = error instanceof Error ? error.message : String(error);
+        if (/401|403|404/.test(msg)) return false;
+        return true;
+      },
+      retryDelay: (attempt) => Math.min(1000 * 2 ** attempt, 8000),
     },
     mutations: {
       retry: false,

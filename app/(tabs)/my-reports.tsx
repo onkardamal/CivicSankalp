@@ -134,16 +134,16 @@ export const withdrawStyles = StyleSheet.create({
 
 export default function MyReportsScreen() {
   const insets = useSafeAreaInsets();
-  const { user } = useAuth();
+  const { user, userId } = useAuth();
   const [filter, setFilter] = useState<IssueStatus | 'all'>('all');
   const webTopInset = Platform.OS === 'web' ? 67 : 0;
   const qc = useQueryClient();
   const [isRefreshing, setIsRefreshing] = useState(false);
 
   const { data: reports = [], isLoading, refetch } = useQuery({
-    queryKey: ['myReports', user?.id],
-    queryFn: () => getMyReports(user?.id || ''),
-    enabled: !!user?.id,
+    queryKey: ['myReports', userId],
+    queryFn: () => getMyReports(userId!),
+    enabled: !!userId,
     staleTime: 0,
   });
 

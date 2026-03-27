@@ -9,8 +9,14 @@ const MEDAL_COLORS = ['#FFD700', '#C0C0C0', '#CD7F32'];
 export default function LeaderboardItem({ entry, isCurrentUser }: { entry: LeaderboardEntry; isCurrentUser: boolean }) {
   const isTop3 = entry.rank <= 3;
 
+  const a11y = `Rank ${entry.rank}, ${entry.fullName}, ${entry.impactPoints} impact points, ${entry.totalReports} reports, ${entry.resolvedReports} resolved${isCurrentUser ? ', you' : ''}`;
+
   return (
-    <View style={[styles.container, isCurrentUser && styles.currentUser]}>
+    <View
+      style={[styles.container, isCurrentUser && styles.currentUser]}
+      accessibilityLabel={a11y}
+      accessible
+    >
       <View style={styles.rankContainer}>
         {isTop3 ? (
           <MaterialCommunityIcons name="medal" size={28} color={MEDAL_COLORS[entry.rank - 1]} />

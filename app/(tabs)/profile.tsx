@@ -57,7 +57,7 @@ const settingStyles = StyleSheet.create({
 
 export default function ProfileScreen() {
   const insets = useSafeAreaInsets();
-  const { user, updateProfile, deleteUserAccount } = useAuth();
+  const { user, updateProfile, deleteUserAccount, logout } = useAuth();
   const [editing, setEditing] = useState(false);
   const [editName, setEditName] = useState(user?.fullName || '');
   const [editPhone, setEditPhone] = useState(user?.phone || '');
@@ -82,6 +82,27 @@ export default function ProfileScreen() {
     if (Platform.OS !== 'web') {
       Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
     }
+  };
+
+  const handleLogout = () => {
+    Alert.alert(
+      'Log out',
+      'You will return to the welcome screen. Your profile stays on the server; sign in again with the same details to continue.',
+      [
+        { text: 'Cancel', style: 'cancel' },
+        {
+          text: 'Log out',
+          style: 'destructive',
+          onPress: async () => {
+            try {
+              await logout();
+            } catch {
+              Alert.alert('Error', 'Could not log out. Please try again.');
+            }
+          },
+        },
+      ],
+    );
   };
 
   const handleDeleteAccount = () => {
@@ -252,6 +273,12 @@ export default function ProfileScreen() {
               setEditWard(user?.wardNumber || '');
               setEditing(true);
             }}
+          />
+          <View style={sectionStyles.separator} />
+          <SettingItem
+            icon="logout"
+            label="Log out"
+            onPress={handleLogout}
           />
         </View>
       </View>

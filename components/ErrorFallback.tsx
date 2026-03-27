@@ -88,6 +88,8 @@ export function ErrorFallback({ error, resetError }: ErrorFallbackProps) {
 
         <Pressable
           onPress={handleRestart}
+          accessibilityRole="button"
+          accessibilityLabel="Restart the app"
           style={({ pressed }) => [
             styles.button,
             {
