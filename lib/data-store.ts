@@ -212,11 +212,22 @@ export async function getLeaderboard(): Promise<LeaderboardEntry[]> {
   }));
 }
 
+export type CategoryStats = {
+  total: number;
+  pending: number;
+  verified: number;
+  in_progress: number;
+  resolved: number;
+  rejected: number;
+};
+
 export async function getPublicStats(): Promise<{
   total: number;
   resolved: number;
   responseRate: number;
   avgResolutionDays: number | null;
+  byCategory: Record<string, CategoryStats>;
+  avgResolutionDaysByCategory: Record<string, number | null>;
 }> {
   const data = await apiFetch<any>('/api/stats');
   return {
@@ -224,6 +235,8 @@ export async function getPublicStats(): Promise<{
     resolved: data.resolved ?? 0,
     responseRate: data.responseRate ?? 0,
     avgResolutionDays: data.avgResolutionDays ?? null,
+    byCategory: data.byCategory ?? {},
+    avgResolutionDaysByCategory: data.avgResolutionDaysByCategory ?? {},
   };
 }
 
@@ -234,6 +247,7 @@ function mapProfile(d: any): UserProfile {
     id: d.id,
     fullName: d.fullName ?? d.full_name ?? 'Citizen',
     phone: d.phone ?? '',
+    expoPushToken: d.expoPushToken ?? d.expo_push_token ?? undefined,
     impactPoints: d.impactPoints ?? d.impact_points ?? 0,
     totalReports: d.totalReports ?? d.total_reports ?? 0,
     resolvedReports: d.resolvedReports ?? d.resolved_reports ?? 0,

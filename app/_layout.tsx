@@ -3,6 +3,7 @@ import { Stack, router } from "expo-router";
 import * as SplashScreen from "expo-splash-screen";
 import React, { useEffect } from "react";
 import { View, ActivityIndicator } from "react-native";
+import * as Notifications from "expo-notifications";
 import { GestureHandlerRootView } from "react-native-gesture-handler";
 import { KeyboardProvider } from "react-native-keyboard-controller";
 import { useFonts, Inter_400Regular, Inter_600SemiBold, Inter_700Bold } from "@expo-google-fonts/inter";
@@ -21,6 +22,27 @@ function RootNavigator() {
       router.replace('/onboarding');
     }
   }, [isLoading, isOnboarded]);
+
+  useEffect(() => {
+    const navigateFromNotification = (response: Notifications.NotificationResponse | null | undefined) => {
+      const reportId = response?.notification?.request?.content?.data?.reportId;
+      if (typeof reportId === "string" && reportId.trim().length > 0) {
+        router.push({ pathname: "/report/[id]", params: { id: reportId } });
+      }
+    };
+
+    Notifications.getLastNotificationResponseAsync()
+      .then(navigateFromNotification)
+      .catch(() => {});
+
+    const sub = Notifications.addNotificationResponseReceivedListener((response) => {
+      navigateFromNotification(response);
+    });
+
+    return () => {
+      sub.remove();
+    };
+  }, []);
 
   if (isLoading) {
     return (

@@ -7,6 +7,7 @@ import * as Haptics from 'expo-haptics';
 import { router } from 'expo-router';
 import colors from '@/constants/colors';
 import { useAuth } from '@/lib/auth-context';
+import { registerForPushNotificationsAsync } from '@/lib/push-notifications';
 
 function ProfileStat({ icon, label, value, color }: { icon: string; label: string; value: string; color: string }) {
   return (
@@ -117,6 +118,19 @@ export default function ProfileScreen() {
     );
   };
 
+  const enableNotifications = async () => {
+    const token = await registerForPushNotificationsAsync();
+    if (!token) {
+      Alert.alert(
+        'Notifications not enabled',
+        'Permission was denied or push token could not be generated on this device.',
+      );
+      return;
+    }
+    await updateProfile({ expoPushToken: token });
+    Alert.alert('Notifications enabled', 'You will now receive status update notifications.');
+  };
+
   return (
     <ScrollView
       style={styles.container}
@@ -211,7 +225,12 @@ export default function ProfileScreen() {
       <View style={sectionStyles.section}>
         <Text style={sectionStyles.sectionTitle}>Settings</Text>
         <View style={sectionStyles.card}>
-          <SettingItem icon="bell-outline" label="Notifications" onPress={() => Alert.alert('Notifications', 'Push notifications will be available in a future update.')} />
+          <SettingItem
+            icon="bell-outline"
+            label="Notifications"
+            value={user?.expoPushToken ? 'Enabled' : 'Disabled'}
+            onPress={enableNotifications}
+          />
           <View style={sectionStyles.separator} />
           <SettingItem
             icon="shield-check-outline"

@@ -4,6 +4,7 @@ export interface UserProfile {
   id: string;
   fullName: string;
   phone: string;
+  expoPushToken?: string;
   impactPoints: number;
   totalReports: number;
   resolvedReports: number;

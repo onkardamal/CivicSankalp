@@ -4,12 +4,12 @@ import MapView, { Marker } from '@/components/MapView';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { MaterialCommunityIcons, Ionicons } from '@expo/vector-icons';
 import { LinearGradient } from 'expo-linear-gradient';
-import { useQuery, useInfiniteQuery } from '@tanstack/react-query';
+import { useQuery, useQueryClient, useInfiniteQuery } from '@tanstack/react-query';
 import { router } from 'expo-router';
 import * as Haptics from 'expo-haptics';
 import colors, { shadows } from '@/constants/colors';
 import { useAuth } from '@/lib/auth-context';
-import { getAllReports } from '@/lib/data-store';
+import { getAllReports, getPublicStats } from '@/lib/data-store';
 import { Report } from '@/lib/types';
 import { CATEGORIES, IssueCategory, getCategoryInfo } from '@/constants/categories';
 import ReportCard from '@/components/ReportCard';
@@ -39,6 +39,7 @@ const statsStyles = StyleSheet.create({
 
 export default function HomeScreen() {
   const insets = useSafeAreaInsets();
+  const queryClient = useQueryClient();
   const { user, refreshUser } = useAuth();
   const webTopInset = Platform.OS === 'web' ? 67 : 0;
   const [search, setSearch] = useState('');
@@ -61,6 +62,12 @@ export default function HomeScreen() {
     initialPageParam: 0,
     getNextPageParam: (lastPage, allPages) => lastPage.length === 20 ? allPages.length * 20 : undefined,
     staleTime: 0,
+  });
+
+  const { data: cityStats } = useQuery({
+    queryKey: ['publicStats'],
+    queryFn: getPublicStats,
+    staleTime: 60_000,
   });
 
   const reports: Report[] = useMemo(() => {
@@ -114,11 +121,12 @@ export default function HomeScreen() {
     setIsRefreshing(true);
     try {
       await refreshUser();
+      await queryClient.invalidateQueries({ queryKey: ['publicStats'] });
       await refetch();
     } finally {
       setIsRefreshing(false);
     }
-  }, [refreshUser, refetch]);
+  }, [refreshUser, refetch, queryClient]);
 
   const renderHeader = () => (
     <View>
@@ -147,6 +155,33 @@ export default function HomeScreen() {
         <StatsCard icon="check-decagram" label="Resolved" value={user?.resolvedReports || 0} color={colors.accent} />
         <StatsCard icon="star-four-points" label="Points" value={user?.impactPoints || 0} color="#FFD700" />
       </View>
+
+      {cityStats ? (
+        <View style={headerStyles.transparencyCard}>
+          <Text style={headerStyles.transparencyTitle}>City-wide transparency</Text>
+          <View style={headerStyles.transparencyRow}>
+            <View style={headerStyles.transparencyItem}>
+              <Text style={headerStyles.transparencyValue}>{cityStats.total}</Text>
+              <Text style={headerStyles.transparencyLabel}>Total reports</Text>
+            </View>
+            <View style={headerStyles.transparencyDivider} />
+            <View style={headerStyles.transparencyItem}>
+              <Text style={headerStyles.transparencyValue}>{cityStats.responseRate}%</Text>
+              <Text style={headerStyles.transparencyLabel}>Reviewed</Text>
+            </View>
+            <View style={headerStyles.transparencyDivider} />
+            <View style={headerStyles.transparencyItem}>
+              <Text style={headerStyles.transparencyValue}>
+                {cityStats.avgResolutionDays != null ? `${cityStats.avgResolutionDays}d` : '—'}
+              </Text>
+              <Text style={headerStyles.transparencyLabel}>Avg resolution</Text>
+            </View>
+          </View>
+          <Text style={headerStyles.transparencyFootnote}>
+            Aggregated from all civic reports. Category-specific times are shown on each report.
+          </Text>
+        </View>
+      ) : null}
 
       <View style={headerStyles.searchSection}>
         <View style={[headerStyles.searchBar, search.length > 0 && headerStyles.searchBarActive]}>
@@ -377,6 +412,46 @@ const headerStyles = StyleSheet.create({
   pointsText: { color: '#fff', fontSize: 15, fontFamily: 'Inter_600SemiBold' },
   tagline: { color: 'rgba(255,255,255,0.6)', fontSize: 13, fontFamily: 'Inter_400Regular', marginTop: 4 },
   statsRow: { flexDirection: 'row', gap: 10, marginHorizontal: 16, marginTop: -20, marginBottom: 16 },
+  transparencyCard: {
+    marginHorizontal: 16,
+    marginBottom: 16,
+    backgroundColor: colors.surface,
+    borderRadius: 14,
+    padding: 14,
+    borderWidth: 1,
+    borderColor: colors.border,
+    ...shadows.sm,
+  } as object,
+  transparencyTitle: {
+    fontSize: 12,
+    fontFamily: 'Inter_600SemiBold',
+    color: colors.textSecondary,
+    textTransform: 'uppercase',
+    letterSpacing: 0.5,
+    marginBottom: 10,
+  },
+  transparencyRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
+  transparencyItem: { flex: 1, alignItems: 'center' },
+  transparencyDivider: { width: 1, height: 36, backgroundColor: colors.borderLight },
+  transparencyValue: {
+    fontSize: 20,
+    fontFamily: 'Inter_700Bold',
+    color: colors.text,
+  },
+  transparencyLabel: {
+    fontSize: 11,
+    fontFamily: 'Inter_400Regular',
+    color: colors.textTertiary,
+    marginTop: 4,
+    textAlign: 'center',
+  },
+  transparencyFootnote: {
+    fontSize: 11,
+    fontFamily: 'Inter_400Regular',
+    color: colors.textTertiary,
+    marginTop: 12,
+    lineHeight: 16,
+  },
   searchSection: { paddingHorizontal: 16, marginBottom: 16, gap: 10 },
   searchBar: {
     flexDirection: 'row', alignItems: 'center', gap: 10,

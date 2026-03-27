@@ -6,7 +6,17 @@ import { useLocalSearchParams, router } from 'expo-router';
 import { useQuery, useQueryClient, useMutation } from '@tanstack/react-query';
 import * as Haptics from 'expo-haptics';
 import colors, { shadows } from '@/constants/colors';
-import { getReportById, getStatusUpdates, voteOnReport, unvoteReport, confirmReport, reopenReport, getComments, postComment } from '@/lib/data-store';
+import {
+  getReportById,
+  getStatusUpdates,
+  voteOnReport,
+  unvoteReport,
+  confirmReport,
+  reopenReport,
+  getComments,
+  postComment,
+  getPublicStats,
+} from '@/lib/data-store';
 import { ReportComment } from '@/lib/types';
 import { getCategoryInfo, STATUS_LABELS } from '@/constants/categories';
 import { getApiUrl } from '@/lib/query-client';
@@ -48,6 +58,10 @@ function formatDate(dateStr: string): string {
     day: 'numeric', month: 'long', year: 'numeric',
     hour: '2-digit', minute: '2-digit',
   });
+}
+
+function fullDaysBetween(start: Date, end: Date): number {
+  return Math.max(0, Math.floor((end.getTime() - start.getTime()) / 86_400_000));
 }
 
 function InfoRow({ icon, label, value }: { icon: string; label: string; value: string }) {
@@ -99,6 +113,12 @@ export default function ReportDetailScreen() {
     queryKey: ['comments', id],
     queryFn: () => getComments(id),
     enabled: !!id,
+  });
+
+  const { data: cityStats } = useQuery({
+    queryKey: ['publicStats'],
+    queryFn: getPublicStats,
+    staleTime: 60_000,
   });
 
   const upvoteCount = localUpvoteCount ?? (report?.upvoteCount ?? 0);
@@ -309,6 +329,58 @@ export default function ReportDetailScreen() {
         </View>
       </View>
 
+      {cityStats && (
+        <View style={detailStyles.transparencySection}>
+          <Text style={detailStyles.sectionTitle}>Resolution context</Text>
+          <View style={detailStyles.transparencyCard}>
+            {(() => {
+              const catLabel = catInfo.label;
+              const typical =
+                cityStats.avgResolutionDaysByCategory?.[report.category] ?? cityStats.avgResolutionDays;
+              const created = new Date(report.createdAt);
+              if (report.status === 'resolved' && report.resolvedAt) {
+                const closedIn = fullDaysBetween(created, new Date(report.resolvedAt));
+                return (
+                  <>
+                    <Text style={detailStyles.transparencyLead}>
+                      Closed in {closedIn} day{closedIn !== 1 ? 's' : ''}.
+                    </Text>
+                    {typical != null ? (
+                      <Text style={detailStyles.transparencySub}>
+                        Typical for {catLabel} issues in this program: ~{typical} day{typical !== 1 ? 's' : ''} (from past
+                        resolved reports).
+                      </Text>
+                    ) : (
+                      <Text style={detailStyles.transparencySub}>
+                        Category benchmarks appear once enough similar issues are resolved.
+                      </Text>
+                    )}
+                  </>
+                );
+              }
+              const openFor = fullDaysBetween(created, new Date());
+              return (
+                <>
+                  <Text style={detailStyles.transparencyLead}>
+                    Open for {openFor} day{openFor !== 1 ? 's' : ''}.
+                  </Text>
+                  {typical != null ? (
+                    <Text style={detailStyles.transparencySub}>
+                      Typical resolution for {catLabel} issues: ~{typical} day{typical !== 1 ? 's' : ''} (based on resolved
+                      reports in this category).
+                    </Text>
+                  ) : (
+                    <Text style={detailStyles.transparencySub}>
+                      We will show a typical timeline for this category once enough reports are resolved.
+                    </Text>
+                  )}
+                </>
+              );
+            })()}
+          </View>
+        </View>
+      )}
+
       {isOwner && user?.id && (
         <View style={detailStyles.ownerSection}>
           <Text style={detailStyles.sectionTitle}>Your Report</Text>
@@ -508,6 +580,28 @@ const detailStyles = StyleSheet.create({
   imagePlaceholder: { alignItems: 'center', justifyContent: 'center', gap: 6 },
   imagePlaceholderText: { fontSize: 11, fontFamily: 'Inter_400Regular', color: colors.textTertiary },
   infoSection: { marginBottom: 24 },
+  transparencySection: { marginBottom: 24 },
+  transparencyCard: {
+    backgroundColor: colors.surface,
+    borderRadius: 14,
+    padding: 16,
+    borderWidth: 1,
+    borderColor: colors.border,
+    ...shadows.sm,
+  } as object,
+  transparencyLead: {
+    fontSize: 15,
+    fontFamily: 'Inter_600SemiBold',
+    color: colors.text,
+    lineHeight: 22,
+    marginBottom: 8,
+  },
+  transparencySub: {
+    fontSize: 13,
+    fontFamily: 'Inter_400Regular',
+    color: colors.textSecondary,
+    lineHeight: 20,
+  },
   infoCard: {
     backgroundColor: colors.surface, borderRadius: 14, padding: 16,
     ...shadows.sm,

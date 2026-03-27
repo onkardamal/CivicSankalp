@@ -139,6 +139,33 @@ async function validateImageWithAI(imageBase64: string, mimeType = "image/jpeg")
   return { valid: true, reason: "Image appears valid (auto-approved by local system)." };
 }
 
+async function sendExpoPushNotification(params: {
+  expoPushToken: string;
+  title: string;
+  body: string;
+  data?: Record<string, unknown>;
+}): Promise<void> {
+  const { expoPushToken, title, body, data } = params;
+  if (!expoPushToken || !expoPushToken.startsWith("ExponentPushToken[")) return;
+  try {
+    await fetch("https://exp.host/--/api/v2/push/send", {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+      },
+      body: JSON.stringify({
+        to: expoPushToken,
+        sound: "default",
+        title,
+        body,
+        data: data || {},
+      }),
+    });
+  } catch {
+    // Best-effort notifications; do not block status updates.
+  }
+}
+
 // ─── Validation Helpers ───────────────────────────────────────────────────────
 
 function sanitizeString(s: unknown, maxLen = 500): string {
@@ -929,6 +956,19 @@ export async function registerRoutes(app: Express): Promise<Server> {
             resolvedReports: status === "resolved" ? citizen.resolvedReports + 1 : citizen.resolvedReports,
           });
         }
+
+        if (citizen.expoPushToken) {
+          const prettyStatus = status === "in_progress" ? "In Progress" : status[0].toUpperCase() + status.slice(1);
+          void sendExpoPushNotification({
+            expoPushToken: citizen.expoPushToken,
+            title: "CivicSankalp: Report Status Updated",
+            body: `"${report.title}" is now ${prettyStatus}.`,
+            data: {
+              reportId: report.id,
+              status,
+            },
+          });
+        }
       }
 
       res.json(updated);
@@ -954,6 +994,16 @@ export async function registerRoutes(app: Express): Promise<Server> {
 
   app.get("/api/stats", async (req: Request, res: Response) => {
     try {
+      const REPORT_CATEGORIES = [
+        "road",
+        "waste",
+        "water",
+        "electricity",
+        "drainage",
+        "public_safety",
+        "other",
+      ] as const;
+
       // Fetch all reports (high limit to cover real-world scale)
       const all = await storage.getAllReports(100000, 0);
       const resolved = all.filter(r => r.status === "resolved");
@@ -966,6 +1016,34 @@ export async function registerRoutes(app: Express): Promise<Server> {
       const actionedCount = all.filter(r => r.status !== "pending").length;
       const responseRate = all.length > 0 ? Math.round((actionedCount / all.length) * 100) : 0;
 
+      const byCategory: Record<
+        string,
+        { total: number; pending: number; verified: number; in_progress: number; resolved: number; rejected: number }
+      > = {};
+      const avgResolutionDaysByCategory: Record<string, number | null> = {};
+
+      for (const cat of REPORT_CATEGORIES) {
+        const subset = all.filter(r => r.category === cat);
+        byCategory[cat] = {
+          total: subset.length,
+          pending: subset.filter(r => r.status === "pending").length,
+          verified: subset.filter(r => r.status === "verified").length,
+          in_progress: subset.filter(r => r.status === "in_progress").length,
+          resolved: subset.filter(r => r.status === "resolved").length,
+          rejected: subset.filter(r => r.status === "rejected").length,
+        };
+        const resolvedCat = subset.filter(
+          r => r.status === "resolved" && r.resolvedAt && r.createdAt,
+        );
+        const catTimes = resolvedCat.map(
+          r => new Date(r.resolvedAt!).getTime() - new Date(r.createdAt).getTime(),
+        );
+        avgResolutionDaysByCategory[cat] =
+          catTimes.length > 0
+            ? Math.round(catTimes.reduce((a, b) => a + b, 0) / catTimes.length / (1000 * 60 * 60 * 24))
+            : null;
+      }
+
       res.json({
         total: all.length,
         pending: all.filter(r => r.status === "pending").length,
@@ -975,6 +1053,8 @@ export async function registerRoutes(app: Express): Promise<Server> {
         rejected: all.filter(r => r.status === "rejected").length,
         avgResolutionDays,
         responseRate,
+        byCategory,
+        avgResolutionDaysByCategory,
       });
     } catch (e: any) {
       console.error("Stats error:", e);

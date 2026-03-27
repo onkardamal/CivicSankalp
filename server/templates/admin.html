@@ -159,6 +159,16 @@
       font-size: 14px; outline: none; cursor: pointer; background: var(--surface); transition: border 0.15s;
     }
     select.status-select:focus { border-color: var(--primary-light); }
+    input.admin-name-input {
+      width: 100%; padding: 10px 12px; border-radius: 8px;
+      border: 1.5px solid var(--border); font-size: 14px; font-family: inherit;
+      outline: none; background: var(--surface);
+    }
+    input.admin-name-input:focus { border-color: var(--primary-light); }
+    .dept-row { flex-direction: column; align-items: stretch; gap: 8px; }
+    .dept-row .dept-label { font-size: 11px; font-weight: 600; color: var(--text-secondary); text-transform: uppercase; letter-spacing: 0.5px; }
+    .dept-chips { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+    .dept-chip { font-size: 12px; padding: 5px 10px; }
     textarea.note-input {
       width: 100%; padding: 10px 14px; border-radius: 8px; border: 1.5px solid var(--border);
       font-size: 14px; outline: none; resize: vertical; min-height: 80px; font-family: inherit; transition: border 0.15s;
@@ -296,10 +306,12 @@
         <div class="stat-card"><div class="label">In Progress</div><div class="value" style="color:var(--in-progress)" id="stat-inprogress">—</div></div>
         <div class="stat-card"><div class="label">Resolved</div><div class="value" style="color:var(--resolved)" id="stat-resolved">—</div></div>
         <div class="stat-card"><div class="label">Rejected</div><div class="value" style="color:var(--rejected)" id="stat-rejected">—</div></div>
+        <div class="stat-card"><div class="label">Response rate</div><div class="value" style="color:var(--accent)" id="stat-response">—</div></div>
+        <div class="stat-card"><div class="label">Avg resolution</div><div class="value" id="stat-avgdays">—</div></div>
       </div>
 
       <!-- Filters -->
-      <div class="filters-row">
+      <div class="filters-row status-filters">
         <input class="search-input" id="search-input" placeholder="Search by title, reporter, address..." oninput="renderTable()" />
         <button class="filter-chip active" data-filter="all" onclick="setFilter('all', this)">All</button>
         <button class="filter-chip urgent-chip" data-filter="urgent" onclick="setFilter('urgent', this)">&#9888; Urgent</button>
@@ -308,6 +320,19 @@
         <button class="filter-chip" data-filter="in_progress" onclick="setFilter('in_progress', this)">In Progress</button>
         <button class="filter-chip" data-filter="resolved" onclick="setFilter('resolved', this)">Resolved</button>
         <button class="filter-chip" data-filter="rejected" onclick="setFilter('rejected', this)">Rejected</button>
+      </div>
+      <div class="filters-row dept-row">
+        <span class="dept-label">Department (category)</span>
+        <div class="dept-chips" id="dept-chips">
+          <button type="button" class="filter-chip dept-chip active" data-dept="all" onclick="setDepartmentFilter('all', this)">All</button>
+          <button type="button" class="filter-chip dept-chip" data-dept="road" onclick="setDepartmentFilter('road', this)">Roads</button>
+          <button type="button" class="filter-chip dept-chip" data-dept="waste" onclick="setDepartmentFilter('waste', this)">Waste</button>
+          <button type="button" class="filter-chip dept-chip" data-dept="water" onclick="setDepartmentFilter('water', this)">Water</button>
+          <button type="button" class="filter-chip dept-chip" data-dept="electricity" onclick="setDepartmentFilter('electricity', this)">Electricity</button>
+          <button type="button" class="filter-chip dept-chip" data-dept="drainage" onclick="setDepartmentFilter('drainage', this)">Drainage</button>
+          <button type="button" class="filter-chip dept-chip" data-dept="public_safety" onclick="setDepartmentFilter('public_safety', this)">Safety</button>
+          <button type="button" class="filter-chip dept-chip" data-dept="other" onclick="setDepartmentFilter('other', this)">Other</button>
+        </div>
       </div>
 
       <!-- Table -->
@@ -355,8 +380,10 @@
   const API = window.location.origin;
   let allReports = [];
   let currentFilter = 'all';
+  let departmentFilter = 'all';
   let currentReport = null;
   const TOKEN_KEY = 'civicsankalp_admin_token';
+  const DISPLAY_NAME_KEY = 'civicsankalp_admin_display_name';
 
   function getToken() { return sessionStorage.getItem(TOKEN_KEY); }
   function setToken(t) { sessionStorage.setItem(TOKEN_KEY, t); }
@@ -445,6 +472,10 @@
       document.getElementById('stat-inprogress').textContent = stats.in_progress || 0;
       document.getElementById('stat-resolved').textContent = stats.resolved || 0;
       document.getElementById('stat-rejected').textContent = stats.rejected || 0;
+      document.getElementById('stat-response').textContent =
+        stats.responseRate != null ? stats.responseRate + '%' : '—';
+      document.getElementById('stat-avgdays').textContent =
+        stats.avgResolutionDays != null ? stats.avgResolutionDays + 'd' : '—';
       
       renderTable();
     } catch(e) {
@@ -455,7 +486,14 @@
 
   function setFilter(filter, el) {
     currentFilter = filter;
-    document.querySelectorAll('.filter-chip').forEach(c => c.classList.remove('active'));
+    document.querySelectorAll('.status-filters .filter-chip').forEach(c => c.classList.remove('active'));
+    el.classList.add('active');
+    renderTable();
+  }
+
+  function setDepartmentFilter(dept, el) {
+    departmentFilter = dept;
+    document.querySelectorAll('.dept-chip').forEach(c => c.classList.remove('active'));
     el.classList.add('active');
     renderTable();
   }
@@ -468,12 +506,13 @@
         : currentFilter === 'urgent'
           ? !!r.isEmergency
           : r.status === currentFilter;
+      const matchDept = departmentFilter === 'all' || r.category === departmentFilter;
       const matchSearch = !search || 
         r.title.toLowerCase().includes(search) ||
         r.reporterName.toLowerCase().includes(search) ||
         (r.address || '').toLowerCase().includes(search) ||
         (r.aiSummary || '').toLowerCase().includes(search);
-      return matchFilter && matchSearch;
+      return matchFilter && matchDept && matchSearch;
     });
   }
 
@@ -579,6 +618,14 @@
         Marked as Emergency — requires immediate attention
       </div>` : '';
 
+    const daysOpen = Math.max(0, Math.floor((Date.now() - new Date(r.createdAt).getTime()) / 86400000));
+    const resolvedIn = (r.status === 'resolved' && r.resolvedAt)
+      ? Math.max(0, Math.floor((new Date(r.resolvedAt).getTime() - new Date(r.createdAt).getTime()) / 86400000))
+      : null;
+    const slaSummary = (r.status === 'resolved' && resolvedIn != null)
+      ? `Closed in ${resolvedIn} day(s) from first report.`
+      : `Open for ${daysOpen} day(s) since submission.`;
+
     document.getElementById('modal-body').innerHTML = `
       ${urgentHtml}
       ${aiHtml}
@@ -608,6 +655,10 @@
         <label>Location</label>
         <p>${escHtml(r.address)}</p>
         <p class="mono" style="margin-top:4px">${r.latitude.toFixed(6)}, ${r.longitude.toFixed(6)}</p>
+      </div>
+      <div class="modal-section">
+        <label>SLA (transparency)</label>
+        <p>${slaSummary}</p>
       </div>
       ${(r.imageUris && r.imageUris.length) ? `
       <div class="modal-section">
@@ -646,12 +697,18 @@
           </select>
         </div>
         <div class="modal-section">
+          <label>Your name (shown on timeline)</label>
+          <input type="text" class="admin-name-input" id="admin-display-name" placeholder="e.g. BBMP Ward Officer" maxlength="100" autocomplete="name" />
+        </div>
+        <div class="modal-section">
           <label>Admin Note</label>
           <textarea class="note-input" id="admin-note" placeholder="Add a note about this status change..."></textarea>
         </div>
         <button class="update-btn" onclick="updateStatus()">Update Status</button>
       </div>`;
     
+    const nameInput = document.getElementById('admin-display-name');
+    if (nameInput) nameInput.value = sessionStorage.getItem(DISPLAY_NAME_KEY) || '';
     document.getElementById('modal-overlay').classList.add('open');
   }
 
@@ -659,6 +716,9 @@
     if (!currentReport) return;
     const newStatus = document.getElementById('new-status-select').value;
     const note = document.getElementById('admin-note').value.trim();
+    const rawName = document.getElementById('admin-display-name').value.trim();
+    const authorName = rawName || 'Municipal Admin';
+    sessionStorage.setItem(DISPLAY_NAME_KEY, authorName);
     
     const btn = document.querySelector('.update-btn');
     btn.disabled = true;
@@ -668,7 +728,7 @@
       const res = await fetch(`${API}/api/reports/${currentReport.id}/status`, {
         method: 'PATCH',
         headers: authHeaders(),
-        body: JSON.stringify({ status: newStatus, note, authorName: 'Municipal Admin' })
+        body: JSON.stringify({ status: newStatus, note, authorName })
       });
       
       if (res.status === 401) {

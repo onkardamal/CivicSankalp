@@ -7,6 +7,7 @@ export const citizenProfiles = pgTable("citizen_profiles", {
   id: varchar("id", { length: 100 }).primaryKey(),
   fullName: text("full_name").notNull().default("Citizen"),
   phone: text("phone").notNull().default(""),
+  expoPushToken: text("expo_push_token"),
   impactPoints: integer("impact_points").notNull().default(0),
   totalReports: integer("total_reports").notNull().default(0),
   resolvedReports: integer("resolved_reports").notNull().default(0),
