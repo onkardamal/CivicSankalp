@@ -477,6 +477,8 @@ export default function ReportScreen() {
           style={[styles.anonymousToggle, isAnonymous && styles.anonymousToggleActive]}
           onPress={() => setIsAnonymous(prev => !prev)}
           accessibilityRole="checkbox"
+          accessibilityLabel="Post anonymously"
+          accessibilityHint="Hides your name from public report views"
           accessibilityState={{ checked: isAnonymous }}
         >
           <MaterialCommunityIcons
@@ -501,6 +503,8 @@ export default function ReportScreen() {
           style={[styles.emergencyToggle, isEmergency && styles.emergencyToggleActive]}
           onPress={() => setIsEmergency(prev => !prev)}
           accessibilityRole="checkbox"
+          accessibilityLabel="Mark as urgent"
+          accessibilityHint="Use for safety hazards that need immediate attention"
           accessibilityState={{ checked: isEmergency }}
         >
           <MaterialCommunityIcons
@@ -524,6 +528,8 @@ export default function ReportScreen() {
         <Pressable
           testID="submit-report-button"
           accessibilityRole="button"
+          accessibilityLabel="Submit civic issue report"
+          accessibilityHint="Sends your issue details to municipal review"
           style={({ pressed }) => [
             styles.submitButton,
             !isFormComplete && styles.submitDisabled,

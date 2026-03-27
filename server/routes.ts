@@ -801,7 +801,7 @@ export async function registerRoutes(app: Express): Promise<Server> {
         oldStatus: "resolved",
         newStatus: "in_progress",
         note: note || "Citizen reopened the report: Issue persists.",
-        authorName: report.reporterName,
+        authorName: report.isAnonymous ? "Anonymous Citizen" : report.reporterName,
         isAdminUpdate: false,
       });
 
@@ -842,7 +842,7 @@ export async function registerRoutes(app: Express): Promise<Server> {
         oldStatus: "resolved",
         newStatus: "resolved",
         note: note || "Citizen confirmed the issue is resolved.",
-        authorName: report.reporterName,
+        authorName: report.isAnonymous ? "Anonymous Citizen" : report.reporterName,
         isAdminUpdate: false,
       });
 
@@ -883,7 +883,10 @@ export async function registerRoutes(app: Express): Promise<Server> {
       if (body.trim().length > 500) return res.status(400).json({ error: "Comment must be under 500 characters" });
 
       const citizen = await storage.getCitizenProfile(userId);
-      const authorName = citizen?.fullName || "Citizen";
+      const authorName =
+        report.isAnonymous && report.reporterId === userId
+          ? "Anonymous Citizen"
+          : (citizen?.fullName || "Citizen");
 
       const { reportComments } = await import("../shared/schema");
       const [comment] = await db.insert(reportComments).values({

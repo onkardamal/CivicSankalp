@@ -507,9 +507,10 @@
           ? !!r.isEmergency
           : r.status === currentFilter;
       const matchDept = departmentFilter === 'all' || r.category === departmentFilter;
+      const reporterSearchName = r.isAnonymous ? 'anonymous citizen' : (r.reporterName || '');
       const matchSearch = !search || 
         r.title.toLowerCase().includes(search) ||
-        r.reporterName.toLowerCase().includes(search) ||
+        reporterSearchName.toLowerCase().includes(search) ||
         (r.address || '').toLowerCase().includes(search) ||
         (r.aiSummary || '').toLowerCase().includes(search);
       return matchFilter && matchDept && matchSearch;
@@ -539,7 +540,8 @@
 
     const rows = sorted.map(r => {
       const priorityColor = r.priority >= 8 ? '#EF4444' : r.priority >= 6 ? '#F59E0B' : '#10B981';
-      const initials = r.reporterName.split(' ').map(n => n[0]).join('').toUpperCase().slice(0, 2);
+      const safeReporterName = r.isAnonymous ? 'Anonymous Citizen' : (r.reporterName || 'Citizen');
+      const initials = safeReporterName.split(' ').map(n => n[0]).join('').toUpperCase().slice(0, 2);
       const dateStr = new Date(r.createdAt).toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: 'numeric' });
       const aiTags = (r.aiTags || []).slice(0, 2).map(t => `<span class="ai-tag">${t}</span>`).join('');
       const urgentBadge = r.isEmergency ? `<span class="urgent-badge">&#9888; URGENT</span>` : '';
@@ -564,7 +566,7 @@
           <td>
             <div class="reporter">
               <div class="reporter-avatar">${initials}</div>
-              <div class="reporter-name">${escHtml(r.reporterName)}</div>
+              <div class="reporter-name">${escHtml(safeReporterName)}</div>
             </div>
           </td>
           <td class="date-cell" style="max-width:160px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis">${escHtml(r.address || '—')}</td>
@@ -644,7 +646,7 @@
         </div>
         <div class="modal-section" style="margin:0">
           <label>Reporter</label>
-          <p>${escHtml(r.reporterName)}</p>
+          <p>${escHtml(r.isAnonymous ? 'Anonymous Citizen' : (r.reporterName || 'Citizen'))}</p>
         </div>
         <div class="modal-section" style="margin:0">
           <label>Reported On</label>

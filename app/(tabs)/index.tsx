@@ -200,6 +200,8 @@ export default function HomeScreen() {
             clearButtonMode="never"
             autoCorrect={false}
             autoCapitalize="none"
+            accessibilityLabel="Search civic reports"
+            accessibilityHint="Type keywords to filter issues by title, location, or category"
           />
           {search.length > 0 && (
             <Pressable
@@ -232,6 +234,9 @@ export default function HomeScreen() {
               <Pressable
                 onPress={() => setActiveCategory(item.key as IssueCategory | 'all')}
                 style={[headerStyles.categoryChip, isActive && headerStyles.categoryChipActive]}
+                accessibilityRole="button"
+                accessibilityLabel={`Filter category ${item.label}`}
+                accessibilityState={{ selected: isActive }}
               >
                 <MaterialCommunityIcons
                   name={item.icon as any}
@@ -265,6 +270,9 @@ export default function HomeScreen() {
               <Pressable
                 onPress={() => setActiveStatus(item.key as IssueStatus | 'all')}
                 style={[headerStyles.statusChip, isActive && headerStyles.statusChipActive]}
+                accessibilityRole="button"
+                accessibilityLabel={`Filter status ${item.label}`}
+                accessibilityState={{ selected: isActive }}
               >
                 <Text style={[headerStyles.statusText, isActive && headerStyles.statusTextActive]}>
                   {item.label}
@@ -286,12 +294,18 @@ export default function HomeScreen() {
           <Pressable
             style={[headerStyles.viewToggleBtn, viewMode === 'list' && headerStyles.viewToggleBtnActive]}
             onPress={() => setViewMode('list')}
+            accessibilityRole="button"
+            accessibilityLabel="List view"
+            accessibilityState={{ selected: viewMode === 'list' }}
           >
             <Ionicons name="list" size={18} color={viewMode === 'list' ? '#fff' : colors.textSecondary} />
           </Pressable>
           <Pressable
             style={[headerStyles.viewToggleBtn, viewMode === 'map' && headerStyles.viewToggleBtnActive]}
             onPress={() => setViewMode('map')}
+            accessibilityRole="button"
+            accessibilityLabel="Map view"
+            accessibilityState={{ selected: viewMode === 'map' }}
           >
             <Ionicons name="map" size={18} color={viewMode === 'map' ? '#fff' : colors.textSecondary} />
           </Pressable>
@@ -406,6 +420,9 @@ export default function HomeScreen() {
           }
           router.push('/(tabs)/report');
         }}
+        accessibilityRole="button"
+        accessibilityLabel="Create new report"
+        accessibilityHint="Opens the civic issue report form"
       >
         <LinearGradient
           colors={[colors.accent, colors.accentDark]}

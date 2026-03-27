@@ -237,6 +237,8 @@ export default function ReportDetailScreen() {
           style={({ pressed }) => [styles.backBtn, pressed && { opacity: 0.6 }]}
           onPress={() => router.back()}
           hitSlop={8}
+          accessibilityRole="button"
+          accessibilityLabel="Go back"
         >
           <MaterialCommunityIcons name="arrow-left" size={22} color={colors.text} />
         </Pressable>
@@ -244,6 +246,9 @@ export default function ReportDetailScreen() {
           style={({ pressed }) => [styles.shareBtn, pressed && { opacity: 0.7 }]}
           onPress={handleShare}
           hitSlop={8}
+          accessibilityRole="button"
+          accessibilityLabel="Share report"
+          accessibilityHint="Shares this report with a deep link"
         >
           <MaterialCommunityIcons name="share-variant-outline" size={18} color={colors.textSecondary} />
           <Text style={styles.shareText}>Share</Text>
@@ -282,6 +287,8 @@ export default function ReportDetailScreen() {
               pressed && { opacity: 0.7 },
             ]}
             hitSlop={8}
+            accessibilityRole="button"
+            accessibilityLabel={upvoted ? "Remove support vote" : "Support this report"}
           >
             <MaterialCommunityIcons
               name={upvoted ? "thumb-up" : "thumb-up-outline"}
@@ -515,12 +522,19 @@ export default function ReportDetailScreen() {
           <View key={c.id} style={detailStyles.commentItem}>
             <View style={detailStyles.commentAvatar}>
               <Text style={detailStyles.commentAvatarText}>
-                {c.authorName.split(' ').map((n: string) => n[0]).join('').slice(0, 2).toUpperCase()}
+                {(report.isAnonymous && c.authorId === report.reporterId ? 'Anonymous Citizen' : c.authorName)
+                  .split(' ')
+                  .map((n: string) => n[0])
+                  .join('')
+                  .slice(0, 2)
+                  .toUpperCase()}
               </Text>
             </View>
             <View style={{ flex: 1 }}>
               <View style={detailStyles.commentHeader}>
-                <Text style={detailStyles.commentAuthor}>{c.authorName}</Text>
+                <Text style={detailStyles.commentAuthor}>
+                  {report.isAnonymous && c.authorId === report.reporterId ? 'Anonymous Citizen' : c.authorName}
+                </Text>
                 <Text style={detailStyles.commentTime}>{timeAgo(c.createdAt)}</Text>
               </View>
               <Text style={detailStyles.commentBody}>{c.body}</Text>

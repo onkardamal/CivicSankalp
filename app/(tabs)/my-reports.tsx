@@ -232,6 +232,14 @@ export default function MyReportsScreen() {
         renderItem={({ item }) => (
           <View>
             <ReportCard report={item} onPress={() => router.push({ pathname: '/report/[id]', params: { id: item.id } })} />
+            {item.isAnonymous ? (
+              <View style={styles.anonymousChipWrap}>
+                <View style={styles.anonymousChip}>
+                  <MaterialCommunityIcons name="account-off-outline" size={12} color={colors.primaryLight} />
+                  <Text style={styles.anonymousChipText}>Anonymous submission</Text>
+                </View>
+              </View>
+            ) : null}
             {user?.id && (
               <WithdrawButton report={item} userId={user.id} onWithdrawn={handleWithdrawn} />
             )}
@@ -253,6 +261,24 @@ export default function MyReportsScreen() {
 const styles = StyleSheet.create({
   container: { flex: 1, backgroundColor: colors.background },
   list: { flexGrow: 1 },
+  anonymousChipWrap: { paddingHorizontal: 16, marginTop: -6, marginBottom: 8 },
+  anonymousChip: {
+    alignSelf: 'flex-start',
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 5,
+    backgroundColor: colors.primary + '10',
+    borderWidth: 1,
+    borderColor: colors.primary + '33',
+    borderRadius: 999,
+    paddingHorizontal: 10,
+    paddingVertical: 4,
+  },
+  anonymousChipText: {
+    fontSize: 11,
+    fontFamily: 'Inter_600SemiBold',
+    color: colors.primaryLight,
+  },
 });
 
 const headerStyles = StyleSheet.create({
