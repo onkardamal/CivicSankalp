@@ -132,7 +132,14 @@ export default function HomeScreen() {
     }
   }, [refreshUser, refetch, queryClient]);
 
-  const renderHeader = () => (
+  const clearFilters = useCallback(() => {
+    setActiveCategory('all');
+    setActiveStatus('all');
+    handleSearchChange('');
+    setDebouncedSearch('');
+  }, [handleSearchChange]);
+
+  const renderHeader = useCallback(() => (
     <View>
       <LinearGradient
         colors={[colors.primary, colors.primaryLight]}
@@ -207,6 +214,8 @@ export default function HomeScreen() {
             <Pressable
               onPress={() => { handleSearchChange(''); setDebouncedSearch(''); }}
               hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
+              accessibilityRole="button"
+              accessibilityLabel="Clear search"
             >
               <Ionicons name="close-circle" size={18} color={colors.textSecondary} />
             </Pressable>
@@ -312,7 +321,22 @@ export default function HomeScreen() {
         </View>
       </View>
     </View>
-  );
+  ), [
+    insets.top,
+    webTopInset,
+    user?.fullName,
+    user?.totalReports,
+    user?.resolvedReports,
+    user?.impactPoints,
+    cityStats,
+    search,
+    debouncedSearch,
+    filteredReports.length,
+    activeCategory,
+    activeStatus,
+    viewMode,
+    handleSearchChange,
+  ]);
 
   const renderEmpty = () => {
     if (isLoading) {
@@ -335,25 +359,53 @@ export default function HomeScreen() {
       );
     }
 
-    if (debouncedSearch || activeCategory !== 'all') {
+    if (debouncedSearch || activeCategory !== 'all' || activeStatus !== 'all') {
       return (
         <View style={emptyStyles.empty}>
-          <MaterialCommunityIcons name="magnify" size={48} color={colors.textTertiary} />
-          <Text style={emptyStyles.emptyTitle}>No results</Text>
+          <View style={emptyStyles.emptyIconWrap}>
+            <MaterialCommunityIcons name="filter-variant-remove" size={40} color={colors.primaryLight} />
+          </View>
+          <Text style={emptyStyles.emptyTitle}>Nothing matches</Text>
           <Text style={emptyStyles.emptyText}>
             {debouncedSearch
-              ? `No reports match "${debouncedSearch}" — try fewer or different keywords`
-              : 'No reports in this category yet'}
+              ? `No reports match "${debouncedSearch.trim()}". Try shorter or broader words.`
+              : activeStatus !== 'all'
+                ? `No ${STATUS_LABELS[activeStatus].toLowerCase()} issues with the current filters.`
+                : 'No reports in this category yet'}
           </Text>
+          <Pressable
+            style={({ pressed }) => [emptyStyles.clearBtn, pressed && { opacity: 0.85 }]}
+            onPress={clearFilters}
+            accessibilityRole="button"
+            accessibilityLabel="Clear all filters"
+          >
+            <Text style={emptyStyles.clearBtnText}>Clear filters</Text>
+          </Pressable>
         </View>
       );
     }
 
     return (
       <View style={emptyStyles.empty}>
-        <MaterialCommunityIcons name="clipboard-text-outline" size={48} color={colors.textTertiary} />
-        <Text style={emptyStyles.emptyTitle}>No reports yet</Text>
-        <Text style={emptyStyles.emptyText}>Be the first to report a civic issue in your area</Text>
+        <View style={emptyStyles.emptyIconWrap}>
+          <MaterialCommunityIcons name="map-marker-radius" size={40} color={colors.accent} />
+        </View>
+        <Text style={emptyStyles.emptyTitle}>Your community feed starts here</Text>
+        <Text style={emptyStyles.emptyText}>
+          Report potholes, waste, water issues, and more — neighbours can support and track progress.
+        </Text>
+        <Pressable
+          style={({ pressed }) => [emptyStyles.primaryCta, pressed && { opacity: 0.9 }]}
+          onPress={() => {
+            if (Platform.OS !== 'web') Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
+            router.push('/(tabs)/report');
+          }}
+          accessibilityRole="button"
+          accessibilityLabel="Report a civic issue"
+        >
+          <MaterialCommunityIcons name="plus-circle-outline" size={20} color="#fff" />
+          <Text style={emptyStyles.primaryCtaText}>Report an issue</Text>
+        </Pressable>
       </View>
     );
   };
@@ -546,8 +598,8 @@ const headerStyles = StyleSheet.create({
     flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center',
     paddingHorizontal: 20, marginBottom: 12,
   },
-  sectionTitle: { fontSize: 18, fontFamily: 'Inter_600SemiBold', color: colors.text },
-  sectionCount: { fontSize: 13, fontFamily: 'Inter_400Regular', color: colors.textSecondary },
+  sectionTitle: { fontSize: 18, fontFamily: 'Inter_600SemiBold', color: colors.text, letterSpacing: -0.3 },
+  sectionCount: { fontSize: 12, fontFamily: 'Inter_400Regular', color: colors.textTertiary, marginTop: 2 },
   viewToggleContainer: {
     flexDirection: 'row', backgroundColor: colors.surface,
     borderRadius: 8, padding: 2, borderWidth: 1, borderColor: colors.border,
@@ -563,9 +615,48 @@ const emptyStyles = StyleSheet.create({
   skeletonCircle: { width: 38, height: 38, borderRadius: 19, backgroundColor: colors.surfaceSecondary },
   skeletonLines: { flex: 1, gap: 6 },
   skeletonLine: { height: 12, borderRadius: 6, backgroundColor: colors.surfaceSecondary },
-  empty: { alignItems: 'center', padding: 48, gap: 8 },
-  emptyTitle: { fontSize: 17, fontFamily: 'Inter_600SemiBold', color: colors.text },
-  emptyText: { fontSize: 14, fontFamily: 'Inter_400Regular', color: colors.textSecondary, textAlign: 'center' },
+  empty: { alignItems: 'center', padding: 48, gap: 12, paddingHorizontal: 24 },
+  emptyIconWrap: {
+    width: 72,
+    height: 72,
+    borderRadius: 36,
+    backgroundColor: colors.surface,
+    alignItems: 'center',
+    justifyContent: 'center',
+    marginBottom: 4,
+    ...shadows.sm,
+  } as object,
+  emptyTitle: { fontSize: 18, fontFamily: 'Inter_600SemiBold', color: colors.text, textAlign: 'center' },
+  emptyText: {
+    fontSize: 14,
+    fontFamily: 'Inter_400Regular',
+    color: colors.textSecondary,
+    textAlign: 'center',
+    lineHeight: 21,
+    maxWidth: 320,
+  },
+  clearBtn: {
+    marginTop: 8,
+    paddingHorizontal: 18,
+    paddingVertical: 10,
+    borderRadius: 12,
+    backgroundColor: colors.surface,
+    borderWidth: 1,
+    borderColor: colors.border,
+  },
+  clearBtnText: { fontSize: 14, fontFamily: 'Inter_600SemiBold', color: colors.primary },
+  primaryCta: {
+    marginTop: 8,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+    paddingHorizontal: 22,
+    paddingVertical: 14,
+    borderRadius: 14,
+    backgroundColor: colors.primary,
+    ...shadows.md,
+  } as object,
+  primaryCtaText: { fontSize: 15, fontFamily: 'Inter_600SemiBold', color: '#fff' },
 });
 
 const fabStyles = StyleSheet.create({
@@ -575,5 +666,13 @@ const fabStyles = StyleSheet.create({
     ...shadows.accent(colors.accent),
   },
   fabPressed: { transform: [{ scale: 0.92 }] },
-  fabGradient: { width: 56, height: 56, borderRadius: 28, alignItems: 'center', justifyContent: 'center' },
+  fabGradient: {
+    width: 58,
+    height: 58,
+    borderRadius: 29,
+    alignItems: 'center',
+    justifyContent: 'center',
+    borderWidth: 2,
+    borderColor: 'rgba(255,255,255,0.35)',
+  },
 });

@@ -15,6 +15,8 @@ interface AuthContextValue {
   login: (name: string, phone: string, ward?: string, phoneConsent?: boolean) => Promise<void>;
   updateProfile: (updates: Partial<UserProfile>, phoneConsent?: boolean) => Promise<void>;
   refreshUser: () => Promise<void>;
+  /** Clears session and returns user to onboarding (does not delete server data). */
+  logout: () => Promise<void>;
   deleteUserAccount: () => Promise<void>;
 }
 
@@ -79,6 +81,13 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     if (profile) setUser(profile);
   }
 
+  async function logout() {
+    setUser(null);
+    setUserId(null);
+    setIsOnboarded(false);
+    await AsyncStorage.setItem(ONBOARDED_KEY, 'false');
+  }
+
   async function deleteUserAccount() {
     if (!userId) return;
     await deleteAccount(userId);
@@ -96,6 +105,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     login,
     updateProfile: updateProfileFn,
     refreshUser,
+    logout,
     deleteUserAccount,
   }), [user, userId, isLoading, isOnboarded]);
 

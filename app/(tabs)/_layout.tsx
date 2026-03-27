@@ -41,6 +41,8 @@ function ClassicTabLayout() {
   const isDark = colorScheme === "dark";
   const isWeb = Platform.OS === "web";
   const isIOS = Platform.OS === "ios";
+  const isAndroid = Platform.OS === "android";
+  const bottomPad = Math.max(safeAreaInsets.bottom, 10);
 
   return (
     <Tabs
@@ -48,13 +50,20 @@ function ClassicTabLayout() {
         headerShown: false,
         tabBarActiveTintColor: colors.light.tint,
         tabBarInactiveTintColor: colors.light.tabIconDefault,
+        tabBarLabelStyle: { fontSize: 11, fontFamily: "Inter_600SemiBold", marginBottom: 2 },
         tabBarStyle: {
           position: "absolute",
-          backgroundColor: isIOS ? "transparent" : isDark ? "#000" : "#fff",
-          borderTopWidth: isWeb ? 1 : 0,
+          backgroundColor: isIOS ? "transparent" : isDark ? "#000" : colors.surface,
+          borderTopWidth: isWeb ? 1 : isAndroid ? 1 : 0,
           borderTopColor: isDark ? "#333" : colors.border,
-          elevation: 0,
-          ...(isWeb ? { height: 84 } : {}),
+          elevation: isAndroid ? 12 : 0,
+          shadowColor: "#000",
+          shadowOffset: { width: 0, height: -3 },
+          shadowOpacity: isIOS ? 0 : 0.08,
+          shadowRadius: 8,
+          height: isWeb ? 84 : isAndroid ? 58 + bottomPad : undefined,
+          paddingBottom: isAndroid ? bottomPad : isWeb ? 28 : undefined,
+          paddingTop: isAndroid ? 6 : undefined,
         },
         tabBarBackground: () =>
           isIOS ? (
@@ -65,6 +74,8 @@ function ClassicTabLayout() {
             />
           ) : isWeb ? (
             <View style={[StyleSheet.absoluteFill, { backgroundColor: isDark ? "#000" : "#fff" }]} />
+          ) : isAndroid ? (
+            <View style={[StyleSheet.absoluteFill, { backgroundColor: isDark ? "#000" : colors.surface }]} />
           ) : null,
       }}
     >

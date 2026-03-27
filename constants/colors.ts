@@ -5,9 +5,12 @@ const colors = {
   accent: '#10b981',
   accentLight: '#34d399',
   accentDark: '#059669',
-  background: '#f0f4f8',
+  /** Slightly cooler base — reduces visual noise behind cards */
+  background: '#eef2f7',
   surface: '#ffffff',
   surfaceSecondary: '#e8eef4',
+  /** Subtle wash for chips / inputs */
+  surfaceMuted: '#f8fafc',
   text: '#0f172a',
   textSecondary: '#64748b',
   textTertiary: '#94a3b8',
@@ -37,10 +40,19 @@ const colors = {
 
   light: {
     text: '#0f172a',
-    background: '#f0f4f8',
+    background: '#eef2f7',
     tint: '#1e3a5f',
     tabIconDefault: '#94a3b8',
     tabIconSelected: '#1e3a5f',
+  },
+
+  /** Shared corner radii (px) for consistent silhouettes */
+  radius: {
+    sm: 10,
+    md: 14,
+    lg: 18,
+    xl: 22,
+    pill: 999,
   },
 };
 

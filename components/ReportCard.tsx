@@ -44,6 +44,9 @@ export default function ReportCard({ report, onPress }: { report: Report; onPres
   const { userId } = useAuth();
   const queryClient = useQueryClient();
   const displayReporter = report.isAnonymous ? 'Anonymous Citizen' : report.reporterName;
+  const statusAccent = report.isEmergency
+    ? colors.error
+    : colors.status[report.status]?.icon ?? colors.primary;
 
   const [localUpvoteCount, setLocalUpvoteCount] = useState(report.upvoteCount ?? 0);
   const [localUpvoted, setLocalUpvoted] = useState(
@@ -60,7 +63,7 @@ export default function ReportCard({ report, onPress }: { report: Report; onPres
     onSuccess: (data) => {
       setLocalUpvoteCount(data.upvoteCount);
       setLocalUpvoted(data.upvoted);
-      queryClient.invalidateQueries({ queryKey: ['/api/reports'] });
+      queryClient.invalidateQueries({ queryKey: ['reports'] });
     },
     onError: () => {
       setLocalUpvoted(localUpvoted);
@@ -87,7 +90,12 @@ export default function ReportCard({ report, onPress }: { report: Report; onPres
   return (
     <Pressable
       onPress={handlePress}
-      style={({ pressed }) => [styles.card, report.isEmergency && styles.cardUrgent, pressed && styles.cardPressed]}
+      style={({ pressed }) => [
+        styles.card,
+        { borderLeftColor: statusAccent },
+        report.isEmergency && styles.cardUrgent,
+        pressed && styles.cardPressed,
+      ]}
     >
       {report.isEmergency && (
         <View style={styles.urgentBanner}>
@@ -166,12 +174,13 @@ export default function ReportCard({ report, onPress }: { report: Report; onPres
 const styles = StyleSheet.create({
   card: {
     backgroundColor: colors.surface,
-    borderRadius: 16,
+    borderRadius: colors.radius?.lg ?? 18,
     padding: 16,
     marginHorizontal: 16,
     marginBottom: 12,
     borderWidth: 1,
-    borderColor: 'transparent',
+    borderColor: colors.borderLight,
+    borderLeftWidth: 3,
     overflow: 'hidden',
     ...shadows.md,
   } as object,
