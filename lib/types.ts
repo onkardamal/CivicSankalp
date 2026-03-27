@@ -27,6 +27,7 @@ export interface Report {
   imageUris: string[];
   reporterId: string;
   reporterName: string;
+  isAnonymous?: boolean;
   aiSummary?: string;
   aiTags?: string[];
   aiPriorityReason?: string;

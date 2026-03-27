@@ -1,5 +1,5 @@
 import React, { useCallback, useState, useMemo, useRef, useEffect } from 'react';
-import { View, Text, StyleSheet, FlatList, Pressable, RefreshControl, Platform, TextInput, ActivityIndicator, Dimensions } from 'react-native';
+import { View, Text, StyleSheet, FlatList, Pressable, RefreshControl, Platform, TextInput, ActivityIndicator } from 'react-native';
 import MapView, { Marker } from '@/components/MapView';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { MaterialCommunityIcons, Ionicons } from '@expo/vector-icons';
@@ -11,7 +11,7 @@ import colors, { shadows } from '@/constants/colors';
 import { useAuth } from '@/lib/auth-context';
 import { getAllReports, getPublicStats } from '@/lib/data-store';
 import { Report } from '@/lib/types';
-import { CATEGORIES, IssueCategory, getCategoryInfo } from '@/constants/categories';
+import { CATEGORIES, IssueCategory, IssueStatus, STATUS_LABELS, getCategoryInfo } from '@/constants/categories';
 import ReportCard from '@/components/ReportCard';
 
 function StatsCard({ icon, label, value, color }: { icon: string; label: string; value: number; color: string }) {
@@ -46,6 +46,7 @@ export default function HomeScreen() {
   const [debouncedSearch, setDebouncedSearch] = useState('');
   const [viewMode, setViewMode] = useState<'list' | 'map'>('list');
   const [activeCategory, setActiveCategory] = useState<IssueCategory | 'all'>('all');
+  const [activeStatus, setActiveStatus] = useState<IssueStatus | 'all'>('all');
   const debounceTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const [isRefreshing, setIsRefreshing] = useState(false);
 
@@ -93,6 +94,9 @@ export default function HomeScreen() {
     if (activeCategory !== 'all') {
       result = result.filter(r => r.category === activeCategory);
     }
+    if (activeStatus !== 'all') {
+      result = result.filter(r => r.status === activeStatus);
+    }
     const q = debouncedSearch.trim().toLowerCase();
     if (q) {
       const words = q.split(/\s+/).filter(Boolean);
@@ -115,7 +119,7 @@ export default function HomeScreen() {
       });
     }
     return result;
-  }, [reports, debouncedSearch, activeCategory]);
+  }, [reports, debouncedSearch, activeCategory, activeStatus]);
 
   const onRefresh = useCallback(async () => {
     setIsRefreshing(true);
@@ -235,6 +239,34 @@ export default function HomeScreen() {
                   color={isActive ? '#fff' : colors.textSecondary}
                 />
                 <Text style={[headerStyles.categoryText, isActive && headerStyles.categoryTextActive]}>
+                  {item.label}
+                </Text>
+              </Pressable>
+            );
+          }}
+        />
+
+        <FlatList
+          horizontal
+          data={[
+            { key: 'all', label: 'All Statuses' },
+            { key: 'pending', label: STATUS_LABELS.pending },
+            { key: 'verified', label: STATUS_LABELS.verified },
+            { key: 'in_progress', label: STATUS_LABELS.in_progress },
+            { key: 'resolved', label: STATUS_LABELS.resolved },
+            { key: 'rejected', label: STATUS_LABELS.rejected },
+          ]}
+          keyExtractor={item => item.key}
+          showsHorizontalScrollIndicator={false}
+          contentContainerStyle={headerStyles.statusList}
+          renderItem={({ item }) => {
+            const isActive = activeStatus === item.key;
+            return (
+              <Pressable
+                onPress={() => setActiveStatus(item.key as IssueStatus | 'all')}
+                style={[headerStyles.statusChip, isActive && headerStyles.statusChipActive]}
+              >
+                <Text style={[headerStyles.statusText, isActive && headerStyles.statusTextActive]}>
                   {item.label}
                 </Text>
               </Pressable>
@@ -481,6 +513,18 @@ const headerStyles = StyleSheet.create({
   categoryChipActive: { backgroundColor: colors.primary, borderColor: colors.primary },
   categoryText: { fontSize: 13, fontFamily: 'Inter_400Regular', color: colors.textSecondary },
   categoryTextActive: { color: '#fff', fontFamily: 'Inter_600SemiBold' },
+  statusList: { gap: 8, paddingRight: 4 },
+  statusChip: {
+    paddingHorizontal: 11,
+    paddingVertical: 6,
+    borderRadius: 16,
+    backgroundColor: colors.surface,
+    borderWidth: 1,
+    borderColor: colors.border,
+  },
+  statusChipActive: { backgroundColor: colors.accent + '15', borderColor: colors.accent + '70' },
+  statusText: { fontSize: 12, fontFamily: 'Inter_400Regular', color: colors.textSecondary },
+  statusTextActive: { color: colors.accent, fontFamily: 'Inter_600SemiBold' },
   sectionHeader: {
     flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center',
     paddingHorizontal: 20, marginBottom: 12,

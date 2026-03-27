@@ -43,6 +43,7 @@ export default function ReportCard({ report, onPress }: { report: Report; onPres
   const catInfo = getCategoryInfo(report.category);
   const { userId } = useAuth();
   const queryClient = useQueryClient();
+  const displayReporter = report.isAnonymous ? 'Anonymous Citizen' : report.reporterName;
 
   const [localUpvoteCount, setLocalUpvoteCount] = useState(report.upvoteCount ?? 0);
   const [localUpvoted, setLocalUpvoted] = useState(
@@ -136,7 +137,7 @@ export default function ReportCard({ report, onPress }: { report: Report; onPres
           </View>
           <View style={styles.reporterRow}>
             <MaterialCommunityIcons name="account-outline" size={14} color={colors.textSecondary} />
-            <Text style={styles.reporter}>{report.reporterName}</Text>
+            <Text style={styles.reporter}>{displayReporter}</Text>
           </View>
         </View>
         {userId && (

@@ -44,6 +44,7 @@ export interface IStorage {
     imageUris: string[];
     reporterId: string;
     reporterName: string;
+    isAnonymous?: boolean;
     isEmergency?: boolean;
   }): Promise<Report>;
   updateReportStatus(id: string, status: string, resolvedAt?: Date): Promise<Report | undefined>;
@@ -159,10 +160,12 @@ export class DrizzleStorage implements IStorage {
     imageUris: string[];
     reporterId: string;
     reporterName: string;
+    isAnonymous?: boolean;
     isEmergency?: boolean;
   }): Promise<Report> {
     const [report] = await db.insert(reports).values({
       ...data,
+      isAnonymous: data.isAnonymous ?? false,
       isEmergency: data.isEmergency ?? false,
     }).returning();
     return report;

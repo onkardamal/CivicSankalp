@@ -30,6 +30,7 @@ export const reports = pgTable("reports", {
   imageUris: jsonb("image_uris").$type<string[]>().default([]),
   reporterId: varchar("reporter_id", { length: 100 }).notNull(),
   reporterName: text("reporter_name").notNull(),
+  isAnonymous: boolean("is_anonymous").notNull().default(false),
   aiSummary: text("ai_summary"),
   aiTags: jsonb("ai_tags").$type<string[]>().default([]),
   aiPriorityReason: text("ai_priority_reason"),

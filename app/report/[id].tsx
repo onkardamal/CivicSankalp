@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { View, Text, StyleSheet, ScrollView, Platform, Pressable, TextInput, KeyboardAvoidingView, ActivityIndicator } from 'react-native';
+import { View, Text, StyleSheet, ScrollView, Platform, Pressable, TextInput, ActivityIndicator, Share } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { MaterialCommunityIcons } from '@expo/vector-icons';
 import { useLocalSearchParams, router } from 'expo-router';
@@ -62,6 +62,13 @@ function formatDate(dateStr: string): string {
 
 function fullDaysBetween(start: Date, end: Date): number {
   return Math.max(0, Math.floor((end.getTime() - start.getTime()) / 86_400_000));
+}
+
+function buildShareUrls(reportId: string): { appUrl: string; webUrl: string } {
+  const appUrl = `civicsankalp://report/${reportId}`;
+  const apiOrigin = getApiUrl().replace(/\/$/, '');
+  const webUrl = `${apiOrigin}/report/${reportId}`;
+  return { appUrl, webUrl };
 }
 
 function InfoRow({ icon, label, value }: { icon: string; label: string; value: string }) {
@@ -198,11 +205,25 @@ export default function ReportDetailScreen() {
   const catInfo = getCategoryInfo(report.category);
   const priorityColor = report.priority >= 8 ? colors.error : report.priority >= 6 ? '#F59E0B' : colors.accent;
   const isOwner = user?.id && report.reporterId === user.id;
+  const displayReporter = report.isAnonymous ? 'Anonymous Citizen' : report.reporterName;
 
   const handleWithdrawn = () => {
     qc.invalidateQueries({ queryKey: ['myReports'] });
     qc.invalidateQueries({ queryKey: ['reports'] });
     router.back();
+  };
+
+  const handleShare = async () => {
+    const { appUrl, webUrl } = buildShareUrls(report.id);
+    const message = [
+      `Civic issue report: ${report.title}`,
+      `Status: ${STATUS_LABELS[report.status]}`,
+      `Location: ${report.address}`,
+      '',
+      `Open in app: ${appUrl}`,
+      `Open on web: ${webUrl}`,
+    ].join('\n');
+    await Share.share({ message, url: webUrl });
   };
 
   return (
@@ -211,14 +232,23 @@ export default function ReportDetailScreen() {
       contentContainerStyle={[styles.content, { paddingBottom: insets.bottom + 32 }]}
       showsVerticalScrollIndicator={false}
     >
-      {/* Back button */}
-      <Pressable
-        style={({ pressed }) => [styles.backBtn, pressed && { opacity: 0.6 }]}
-        onPress={() => router.back()}
-        hitSlop={8}
-      >
-        <MaterialCommunityIcons name="arrow-left" size={22} color={colors.text} />
-      </Pressable>
+      <View style={styles.topActions}>
+        <Pressable
+          style={({ pressed }) => [styles.backBtn, pressed && { opacity: 0.6 }]}
+          onPress={() => router.back()}
+          hitSlop={8}
+        >
+          <MaterialCommunityIcons name="arrow-left" size={22} color={colors.text} />
+        </Pressable>
+        <Pressable
+          style={({ pressed }) => [styles.shareBtn, pressed && { opacity: 0.7 }]}
+          onPress={handleShare}
+          hitSlop={8}
+        >
+          <MaterialCommunityIcons name="share-variant-outline" size={18} color={colors.textSecondary} />
+          <Text style={styles.shareText}>Share</Text>
+        </Pressable>
+      </View>
       <View style={detailStyles.statusHeader}>
         <StatusBadge status={report.status} size="large" />
         <View style={detailStyles.rightBadges}>
@@ -315,7 +345,7 @@ export default function ReportDetailScreen() {
         <View style={detailStyles.infoCard}>
           <InfoRow icon="map-marker-outline" label="Location" value={report.address} />
           <View style={detailStyles.separator} />
-          <InfoRow icon="account-outline" label="Reported by" value={report.reporterName} />
+          <InfoRow icon="account-outline" label="Reported by" value={displayReporter} />
           <View style={detailStyles.separator} />
           <InfoRow icon="calendar-outline" label="Reported on" value={formatDate(report.createdAt)} />
           {report.resolvedAt && (
@@ -531,9 +561,21 @@ const styles = StyleSheet.create({
   backBtn: {
     alignSelf: 'flex-start',
     padding: 4,
-    marginBottom: 12,
     borderRadius: 8,
   },
+  topActions: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginBottom: 12 },
+  shareBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    paddingHorizontal: 10,
+    paddingVertical: 6,
+    borderRadius: 18,
+    backgroundColor: colors.surface,
+    borderWidth: 1,
+    borderColor: colors.border,
+  },
+  shareText: { fontSize: 13, fontFamily: 'Inter_600SemiBold', color: colors.textSecondary },
 });
 
 const detailStyles = StyleSheet.create({

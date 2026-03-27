@@ -34,6 +34,7 @@ export default function ReportScreen() {
   const [locationNotice, setLocationNotice] = useState('');
   const [validatingImage, setValidatingImage] = useState(false);
   const [isEmergency, setIsEmergency] = useState(false);
+  const [isAnonymous, setIsAnonymous] = useState(false);
   const [titleTouched, setTitleTouched] = useState(false);
   const [descTouched, setDescTouched] = useState(false);
 
@@ -257,6 +258,7 @@ export default function ReportScreen() {
         wardNumber: wardNumber || undefined,
         imageUris: serverImageUrls,
         reporterId: userId,
+        isAnonymous,
         isEmergency,
         ignoreDuplicate: vars?.ignoreDuplicate,
       });
@@ -273,6 +275,7 @@ export default function ReportScreen() {
       setDescription('');
       setCategory(null);
       setImageUris([]);
+      setIsAnonymous(false);
       Alert.alert(
         'Report Submitted',
         'Your civic issue report has been submitted. AI is analyzing it for priority scoring. You earned 5 impact points!',
@@ -469,6 +472,30 @@ export default function ReportScreen() {
             {locationNotice ? <Text style={styles.locationNotice}>{locationNotice}</Text> : null}
           </View>
         </View>
+
+        <Pressable
+          style={[styles.anonymousToggle, isAnonymous && styles.anonymousToggleActive]}
+          onPress={() => setIsAnonymous(prev => !prev)}
+          accessibilityRole="checkbox"
+          accessibilityState={{ checked: isAnonymous }}
+        >
+          <MaterialCommunityIcons
+            name={isAnonymous ? 'account-off' : 'account-off-outline'}
+            size={20}
+            color={isAnonymous ? '#fff' : colors.textSecondary}
+          />
+          <View style={styles.anonymousTextGroup}>
+            <Text style={[styles.anonymousLabel, isAnonymous && styles.anonymousLabelActive]}>
+              {isAnonymous ? 'Posting anonymously' : 'Post anonymously'}
+            </Text>
+            <Text style={[styles.anonymousNote, isAnonymous && styles.anonymousNoteActive]}>
+              Your name will be hidden from the public, but admins can still verify ownership.
+            </Text>
+          </View>
+          <View style={[styles.anonymousCheck, isAnonymous && styles.anonymousCheckActive]}>
+            {isAnonymous && <MaterialCommunityIcons name="check" size={12} color="#fff" />}
+          </View>
+        </Pressable>
 
         <Pressable
           style={[styles.emergencyToggle, isEmergency && styles.emergencyToggleActive]}
@@ -772,6 +799,34 @@ const styles = StyleSheet.create({
     alignItems: 'center', justifyContent: 'center',
   },
   emergencyCheckActive: {
+    backgroundColor: 'rgba(255,255,255,0.25)',
+    borderColor: 'rgba(255,255,255,0.5)',
+  },
+  anonymousToggle: {
+    flexDirection: 'row', alignItems: 'center', gap: 12,
+    borderRadius: 12, padding: 14, marginBottom: 10,
+    backgroundColor: colors.surface,
+    borderWidth: 1.5, borderColor: colors.border,
+  },
+  anonymousToggleActive: {
+    backgroundColor: colors.primary,
+    borderColor: colors.primary,
+  },
+  anonymousTextGroup: { flex: 1 },
+  anonymousLabel: {
+    fontSize: 14, fontFamily: 'Inter_600SemiBold', color: colors.text,
+  },
+  anonymousLabelActive: { color: '#fff' },
+  anonymousNote: {
+    fontSize: 11, fontFamily: 'Inter_400Regular', color: colors.textSecondary, marginTop: 2,
+  },
+  anonymousNoteActive: { color: 'rgba(255,255,255,0.75)' },
+  anonymousCheck: {
+    width: 20, height: 20, borderRadius: 10,
+    borderWidth: 1.5, borderColor: colors.border,
+    alignItems: 'center', justifyContent: 'center',
+  },
+  anonymousCheckActive: {
     backgroundColor: 'rgba(255,255,255,0.25)',
     borderColor: 'rgba(255,255,255,0.5)',
   },

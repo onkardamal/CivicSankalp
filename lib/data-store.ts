@@ -95,6 +95,7 @@ export async function createReport(input: {
   wardNumber?: string;
   imageUris: string[];
   reporterId: string;
+  isAnonymous?: boolean;
   isEmergency?: boolean;
   ignoreDuplicate?: boolean;
 }): Promise<{ report: Report; citizen: UserProfile }> {
@@ -271,6 +272,7 @@ function mapReport(d: any): Report {
     imageUris: d.imageUris ?? d.image_uris ?? [],
     reporterId: d.reporterId ?? d.reporter_id,
     reporterName: d.reporterName ?? d.reporter_name,
+    isAnonymous: d.isAnonymous ?? d.is_anonymous ?? false,
     aiSummary: d.aiSummary ?? d.ai_summary,
     aiTags: d.aiTags ?? d.ai_tags ?? [],
     aiPriorityReason: d.aiPriorityReason ?? d.ai_priority_reason,

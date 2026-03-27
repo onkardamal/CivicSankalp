@@ -489,7 +489,7 @@ export async function registerRoutes(app: Express): Promise<Server> {
 
   app.post("/api/reports", submitLimiter, async (req: Request, res: Response) => {
     try {
-      const { title, description, category, latitude, longitude, address, imageUris, reporterId, isEmergency, wardNumber } = req.body;
+      const { title, description, category, latitude, longitude, address, imageUris, reporterId, isEmergency, isAnonymous, wardNumber } = req.body;
 
       // Validation
       if (!title || !description || !category || latitude == null || longitude == null || !reporterId) {
@@ -544,6 +544,7 @@ export async function registerRoutes(app: Express): Promise<Server> {
         imageUris: Array.isArray(imageUris) ? imageUris.slice(0, 5) : [],
         reporterId,
         reporterName: citizenProfile.fullName,
+        isAnonymous: isAnonymous === true,
         isEmergency: isEmergency === true,
       });
 
