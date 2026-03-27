@@ -138,6 +138,7 @@ export default function MyReportsScreen() {
   const [filter, setFilter] = useState<IssueStatus | 'all'>('all');
   const webTopInset = Platform.OS === 'web' ? 67 : 0;
   const qc = useQueryClient();
+  const [isRefreshing, setIsRefreshing] = useState(false);
 
   const { data: reports = [], isLoading, refetch } = useQuery({
     queryKey: ['myReports', user?.id],
@@ -152,6 +153,15 @@ export default function MyReportsScreen() {
     refetch();
     qc.invalidateQueries({ queryKey: ['reports'] });
   }, [refetch, qc]);
+
+  const handleRefresh = useCallback(async () => {
+    setIsRefreshing(true);
+    try {
+      await refetch();
+    } finally {
+      setIsRefreshing(false);
+    }
+  }, [refetch]);
 
   const renderHeader = () => (
     <View style={[headerStyles.container, { paddingTop: (insets.top || webTopInset) + 8 }]}>
@@ -230,7 +240,7 @@ export default function MyReportsScreen() {
         ListHeaderComponent={renderHeader}
         ListEmptyComponent={renderEmpty}
         refreshControl={
-          <RefreshControl refreshing={false} onRefresh={() => refetch()} tintColor={colors.primary} />
+          <RefreshControl refreshing={isRefreshing} onRefresh={handleRefresh} tintColor={colors.primary} />
         }
         contentContainerStyle={[styles.list, { paddingBottom: Platform.OS === 'web' ? 34 + 84 + 20 : 120 }]}
         showsVerticalScrollIndicator={false}

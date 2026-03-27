@@ -1,6 +1,9 @@
 import { fetch } from "expo/fetch";
 import { QueryClient, QueryFunction } from "@tanstack/react-query";
 
+import Constants from 'expo-constants';
+import { Platform } from 'react-native';
+
 /**
  * Gets the base URL for the Express API server (e.g., "http://localhost:3000")
  * @returns {string} The API base URL
@@ -17,7 +20,19 @@ export function getApiUrl(): string {
     return new URL(withProtocol).href;
   }
 
-  // Local development fallback when EXPO_PUBLIC_DOMAIN isn't configured.
+  // Mobile development fallback (Expo Go local IP resolution)
+  const hostUri = Constants.expoConfig?.hostUri;
+  if (hostUri) {
+    const devHost = hostUri.split(':')[0];
+    return `http://${devHost}:5000/`;
+  }
+
+  // Android Emulator fallback
+  if (Platform.OS === 'android') {
+    return 'http://10.0.2.2:5000/';
+  }
+
+  // Web development fallback
   return "http://localhost:5000/";
 }
 

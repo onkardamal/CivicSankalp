@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { View, Text, StyleSheet, ScrollView, Platform, Pressable, TextInput, KeyboardAvoidingView } from 'react-native';
+import { View, Text, StyleSheet, ScrollView, Platform, Pressable, TextInput, KeyboardAvoidingView, ActivityIndicator } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { MaterialCommunityIcons } from '@expo/vector-icons';
 import { useLocalSearchParams, router } from 'expo-router';
@@ -75,7 +75,7 @@ export default function ReportDetailScreen() {
   const { user } = useAuth();
   const qc = useQueryClient();
 
-  const { data: report } = useQuery({
+  const { data: report, isLoading: reportLoading, isError: reportError } = useQuery({
     queryKey: ['report', id],
     queryFn: () => getReportById(id),
     enabled: !!id,
@@ -153,11 +153,24 @@ export default function ReportDetailScreen() {
     },
   });
 
-  if (!report) {
+  if (reportLoading) {
     return (
       <View style={styles.loading}>
-        <MaterialCommunityIcons name="file-document-outline" size={48} color={colors.textTertiary} />
+        <ActivityIndicator size="large" color={colors.primary} />
         <Text style={styles.loadingText}>Loading report...</Text>
+      </View>
+    );
+  }
+
+  if (reportError || !report) {
+    return (
+      <View style={styles.loading}>
+        <Pressable style={styles.backBtn} onPress={() => router.back()}>
+          <MaterialCommunityIcons name="arrow-left" size={22} color={colors.text} />
+        </Pressable>
+        <MaterialCommunityIcons name="file-document-alert-outline" size={48} color={colors.textTertiary} />
+        <Text style={styles.loadingText}>Report not found</Text>
+        <Text style={styles.loadingSubtext}>This report may have been removed.</Text>
       </View>
     );
   }
@@ -178,6 +191,14 @@ export default function ReportDetailScreen() {
       contentContainerStyle={[styles.content, { paddingBottom: insets.bottom + 32 }]}
       showsVerticalScrollIndicator={false}
     >
+      {/* Back button */}
+      <Pressable
+        style={({ pressed }) => [styles.backBtn, pressed && { opacity: 0.6 }]}
+        onPress={() => router.back()}
+        hitSlop={8}
+      >
+        <MaterialCommunityIcons name="arrow-left" size={22} color={colors.text} />
+      </Pressable>
       <View style={detailStyles.statusHeader}>
         <StatusBadge status={report.status} size="large" />
         <View style={detailStyles.rightBadges}>
@@ -434,6 +455,13 @@ const styles = StyleSheet.create({
   content: { padding: 20 },
   loading: { flex: 1, alignItems: 'center', justifyContent: 'center', backgroundColor: colors.background, gap: 12 },
   loadingText: { fontSize: 15, fontFamily: 'Inter_400Regular', color: colors.textSecondary },
+  loadingSubtext: { fontSize: 13, fontFamily: 'Inter_400Regular', color: colors.textTertiary, textAlign: 'center' },
+  backBtn: {
+    alignSelf: 'flex-start',
+    padding: 4,
+    marginBottom: 12,
+    borderRadius: 8,
+  },
 });
 
 const detailStyles = StyleSheet.create({

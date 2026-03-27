@@ -49,6 +49,13 @@ export default function PrivacyScreen() {
         <Text style={styles.paragraph}>
           We use automated AI (OpenAI) to generate brief text summaries of reports and validate that uploaded images depict civic issues. Limited report metadata (title, description, category, image payload) is sent to these services for processing. No identifiable user profile data is shared with the AI.
         </Text>
+
+        <Text style={styles.sectionTitle}>6. Grievance Officer (India — IT Rules 2021)</Text>
+        <Text style={styles.paragraph}>
+          For questions or complaints about how we handle your personal data, contact the Grievance Officer at:{' '}
+          {process.env.EXPO_PUBLIC_GRIEVANCE_EMAIL || 'grievance@civicsankalp.app'}
+          {'\n\n'}We will acknowledge your concern within a reasonable time and work to resolve it in line with applicable law.
+        </Text>
       </ScrollView>
     </View>
   );

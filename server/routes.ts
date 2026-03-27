@@ -10,9 +10,15 @@ import { reports, reportVotes } from "../shared/schema";
 import { eq, and } from "drizzle-orm";
 
 const UPLOADS_DIR = path.resolve(process.cwd(), "uploads", "public");
+const OBJECT_BUCKET = process.env.DEFAULT_OBJECT_STORAGE_BUCKET_ID || "";
+const PUBLIC_OBJECT_PATH = process.env.PUBLIC_OBJECT_SEARCH_PATHS || "";
+const PRIVATE_OBJECT_DIR = process.env.PRIVATE_OBJECT_DIR || "";
 
 // Ensure uploads directory exists at import time
 fs.mkdirSync(UPLOADS_DIR, { recursive: true });
+if (PRIVATE_OBJECT_DIR) {
+  fs.mkdirSync(path.join(PRIVATE_OBJECT_DIR, "public"), { recursive: true });
+}
 
 function getRequestBaseUrl(req: Request): string {
   const proto = (req.headers["x-forwarded-proto"] as string | undefined) ?? req.protocol ?? "https";
@@ -68,15 +74,17 @@ function getAdminToken(): string | null {
     .digest("hex");
 }
 
-function requireAdmin(req: Request, res: Response, next: NextFunction) {
+function requireAdmin(req: Request, res: Response, next: NextFunction): void {
   const auth = req.headers.authorization;
   if (!auth?.startsWith("Bearer ")) {
-    return res.status(401).json({ error: "Admin authentication required" });
+    res.status(401).json({ error: "Admin authentication required" });
+    return;
   }
   const token = auth.slice(7);
   const expected = getAdminToken();
   if (!expected) {
-    return res.status(503).json({ error: "Admin panel not configured. Set ADMIN_PASSWORD environment variable." });
+    res.status(503).json({ error: "Admin panel not configured. Set ADMIN_PASSWORD environment variable." });
+    return;
   }
   let match = false;
   try {
@@ -89,17 +97,19 @@ function requireAdmin(req: Request, res: Response, next: NextFunction) {
     match = false;
   }
   if (!match) {
-    return res.status(401).json({ error: "Invalid admin token" });
+    res.status(401).json({ error: "Invalid admin token" });
+    return;
   }
   next();
 }
 
 // ─── Citizen Ownership Check ──────────────────────────────────────────────────
 
-function requireCitizenOwnership(req: Request, res: Response, next: NextFunction) {
+function requireCitizenOwnership(req: Request, res: Response, next: NextFunction): void {
   const userId = String(req.headers["x-user-id"]);
   if (!userId || userId.trim() !== String(req.params.id)) {
-    return res.status(403).json({ error: "You can only modify your own profile" });
+    res.status(403).json({ error: "You can only modify your own profile" });
+    return;
   }
   next();
 }
@@ -134,6 +144,114 @@ async function validateImageWithAI(imageBase64: string, mimeType = "image/jpeg")
 function sanitizeString(s: unknown, maxLen = 500): string {
   if (typeof s !== "string") return "";
   return s.trim().slice(0, maxLen);
+}
+
+/** Max decoded image size (bytes) — enforced before processing or writing to disk */
+const MAX_IMAGE_BYTES = 3 * 1024 * 1024;
+
+function validateIndiaPhoneOptional(phone: string): { ok: true } | { ok: false; error: string } {
+  const t = phone.trim();
+  if (!t) return { ok: true };
+  const digits = t.replace(/\s/g, "");
+  let n = digits;
+  if (n.startsWith("+91")) n = n.slice(3);
+  else if (n.length === 12 && n.startsWith("91")) n = n.slice(2);
+  if (!/^[6-9]\d{9}$/.test(n)) {
+    return { ok: false, error: "Invalid phone number (10-digit Indian mobile expected)" };
+  }
+  return { ok: true };
+}
+
+function requirePhoneConsent(req: Request, res: Response, next: NextFunction): void {
+  const phone = req.body?.phone;
+  if (typeof phone === "string" && phone.trim().length > 0) {
+    const c = req.headers["x-phone-consent"];
+    if (c !== "true" && c !== "1") {
+      res.status(400).json({
+        error: "Explicit consent is required to store a phone number. Send header X-Phone-Consent: true.",
+      });
+      return;
+    }
+  }
+  next();
+}
+
+function decodeBase64ImagePayload(imageBase64: string): Buffer {
+  const raw = imageBase64.replace(/^data:[^;]+;base64,/i, "").trim();
+  return Buffer.from(raw, "base64");
+}
+
+function buildObjectPublicUrl(filename: string): string | null {
+  if (!PUBLIC_OBJECT_PATH) return null;
+  const base = PUBLIC_OBJECT_PATH.replace(/\/+$/, "");
+  return `${base}/${filename}`;
+}
+
+async function uploadToCloudStorageIfConfigured(
+  filename: string,
+  buffer: Buffer,
+  mimeType: string,
+): Promise<string | null> {
+  // Option 1: Mounted object storage directory (common in Replit object store setups)
+  if (PRIVATE_OBJECT_DIR) {
+    try {
+      const target = path.join(PRIVATE_OBJECT_DIR, "public", filename);
+      fs.writeFileSync(target, buffer);
+      const publicUrl = buildObjectPublicUrl(filename);
+      if (publicUrl) return publicUrl;
+    } catch {
+      // fall through to next provider
+    }
+  }
+
+  // Option 2: Google Cloud Storage when credentials are configured
+  if (OBJECT_BUCKET) {
+    try {
+      const mod = await import("@google-cloud/storage");
+      const StorageCtor = (mod as any).Storage;
+      const storage = new StorageCtor();
+      const file = storage.bucket(OBJECT_BUCKET).file(`public/${filename}`);
+      await file.save(buffer, {
+        resumable: false,
+        contentType: mimeType || "application/octet-stream",
+        public: true,
+      });
+      if (PUBLIC_OBJECT_PATH) {
+        const explicit = buildObjectPublicUrl(filename);
+        if (explicit) return explicit;
+      }
+      return `https://storage.googleapis.com/${OBJECT_BUCKET}/public/${filename}`;
+    } catch {
+      // ignore and fallback
+    }
+  }
+
+  return null;
+}
+
+function inferDepartmentFromCategory(category: string): string {
+  const map: Record<string, string> = {
+    road: "Public Works (Roads)",
+    waste: "Sanitation Department",
+    water: "Water Supply Department",
+    electricity: "Electricity Department",
+    drainage: "Storm Water / Drainage Department",
+    public_safety: "Civic Safety Department",
+    other: "Municipal General Department",
+  };
+  return map[category] || "Municipal General Department";
+}
+
+function inferWardNumber(wardNumber: unknown, address: unknown): string | undefined {
+  if (typeof wardNumber === "string" && wardNumber.trim()) return sanitizeString(wardNumber, 50);
+  if (typeof address !== "string") return undefined;
+  const text = address.trim();
+  // Accept patterns like "Ward 12", "W-12", "Ward No. 45"
+  const wardMatch = text.match(/\b(?:ward|w)[\s\-]*(?:no\.?\s*)?(\d{1,3})\b/i);
+  if (wardMatch?.[1]) return wardMatch[1];
+  const pinMatch = text.match(/\b\d{6}\b/);
+  if (pinMatch) return `PIN-${pinMatch[0]}`;
+  return undefined;
 }
 
 export async function registerRoutes(app: Express): Promise<Server> {
@@ -175,15 +293,18 @@ export async function registerRoutes(app: Express): Promise<Server> {
     }
   });
 
-  app.post("/api/citizens", async (req: Request, res: Response) => {
+  app.post("/api/citizens", requirePhoneConsent, async (req: Request, res: Response) => {
     try {
       const { id, fullName, phone, wardNumber } = req.body;
       if (!id || !fullName) return res.status(400).json({ error: "id and fullName required" });
       if (typeof id !== "string" || id.length > 100) return res.status(400).json({ error: "Invalid id" });
+      const phoneStr = typeof phone === "string" ? phone : "";
+      const pv = validateIndiaPhoneOptional(phoneStr);
+      if (!pv.ok) return res.status(400).json({ error: pv.error });
       const profile = await storage.upsertCitizenProfile({
         id: id.trim(),
         fullName: sanitizeString(fullName, 100),
-        phone: sanitizeString(phone, 20),
+        phone: sanitizeString(phoneStr, 20),
         wardNumber: wardNumber ? sanitizeString(wardNumber, 50) : undefined,
       });
       res.json(profile);
@@ -192,7 +313,7 @@ export async function registerRoutes(app: Express): Promise<Server> {
     }
   });
 
-  app.patch("/api/citizens/:id", requireCitizenOwnership, async (req: Request, res: Response) => {
+  app.patch("/api/citizens/:id", requireCitizenOwnership, requirePhoneConsent, async (req: Request, res: Response) => {
     try {
       const updates = { ...req.body };
       delete updates.id;
@@ -200,7 +321,12 @@ export async function registerRoutes(app: Express): Promise<Server> {
       delete updates.totalReports;
       delete updates.resolvedReports;
       if (updates.fullName) updates.fullName = sanitizeString(updates.fullName, 100);
-      if (updates.phone) updates.phone = sanitizeString(updates.phone, 20);
+      if (updates.phone !== undefined) {
+        const phoneStr = typeof updates.phone === "string" ? updates.phone : "";
+        const pv = validateIndiaPhoneOptional(phoneStr);
+        if (!pv.ok) return res.status(400).json({ error: pv.error });
+        updates.phone = sanitizeString(phoneStr, 20);
+      }
       if (updates.wardNumber) updates.wardNumber = sanitizeString(updates.wardNumber, 50);
       const profile = await storage.updateCitizenProfile(String(req.params.id), updates);
       res.json(profile);
@@ -226,13 +352,26 @@ export async function registerRoutes(app: Express): Promise<Server> {
       if (!imageBase64 || typeof imageBase64 !== "string") {
         return res.status(400).json({ error: "imageBase64 required" });
       }
-      if (imageBase64.length > 5_000_000) {
-        return res.status(400).json({ error: "Image too large" });
+      if (imageBase64.length > 6_000_000) {
+        return res.status(400).json({ error: "Image payload too large" });
+      }
+      let buffer: Buffer;
+      try {
+        buffer = decodeBase64ImagePayload(imageBase64);
+      } catch {
+        return res.status(400).json({ error: "Invalid base64 image data" });
+      }
+      if (buffer.length > MAX_IMAGE_BYTES) {
+        return res.status(400).json({ error: `Image must be under ${Math.floor(MAX_IMAGE_BYTES / (1024 * 1024))}MB` });
       }
       const ext = mimeType === "image/png" ? "png" : mimeType === "image/gif" ? "gif" : "jpg";
       const filename = `${randomUUID()}.${ext}`;
+      const cloudUrl = await uploadToCloudStorageIfConfigured(filename, buffer, mimeType || "image/jpeg");
+      if (cloudUrl) {
+        return res.json({ url: cloudUrl, storage: "cloud" });
+      }
+
       const filePath = path.join(UPLOADS_DIR, filename);
-      const buffer = Buffer.from(imageBase64, "base64");
       fs.writeFileSync(filePath, buffer);
       const publicUrl = `${getRequestBaseUrl(req)}/api/images/${filename}`;
       return res.json({ url: publicUrl });
@@ -268,8 +407,17 @@ export async function registerRoutes(app: Express): Promise<Server> {
     try {
       const { imageBase64, mimeType } = req.body;
       if (!imageBase64) return res.status(400).json({ error: "imageBase64 required" });
-      if (typeof imageBase64 !== "string" || imageBase64.length > 5_000_000) {
+      if (typeof imageBase64 !== "string" || imageBase64.length > 6_000_000) {
         return res.status(400).json({ error: "Image too large or invalid" });
+      }
+      let buf: Buffer;
+      try {
+        buf = decodeBase64ImagePayload(imageBase64);
+      } catch {
+        return res.status(400).json({ error: "Invalid base64 image data" });
+      }
+      if (buf.length > MAX_IMAGE_BYTES) {
+        return res.status(400).json({ error: `Image must be under ${Math.floor(MAX_IMAGE_BYTES / (1024 * 1024))}MB` });
       }
       const result = await validateImageWithAI(imageBase64, mimeType || "image/jpeg");
       res.json(result);
@@ -314,7 +462,7 @@ export async function registerRoutes(app: Express): Promise<Server> {
 
   app.post("/api/reports", submitLimiter, async (req: Request, res: Response) => {
     try {
-      const { title, description, category, latitude, longitude, address, imageUris, reporterId, isEmergency } = req.body;
+      const { title, description, category, latitude, longitude, address, imageUris, reporterId, isEmergency, wardNumber } = req.body;
 
       // Validation
       if (!title || !description || !category || latitude == null || longitude == null || !reporterId) {
@@ -353,6 +501,9 @@ export async function registerRoutes(app: Express): Promise<Server> {
       if (!citizenProfile) return res.status(404).json({ error: "Citizen profile not found" });
 
       const id = randomUUID();
+      const routedDepartment = inferDepartmentFromCategory(category);
+      const normalizedWard = inferWardNumber(wardNumber, address);
+
       const report = await storage.createReport({
         id,
         title: sanitizeString(title, 200),
@@ -362,6 +513,7 @@ export async function registerRoutes(app: Express): Promise<Server> {
         latitude,
         longitude,
         address: sanitizeString(address || "Unknown location", 500),
+        wardNumber: normalizedWard,
         imageUris: Array.isArray(imageUris) ? imageUris.slice(0, 5) : [],
         reporterId,
         reporterName: citizenProfile.fullName,
@@ -373,7 +525,7 @@ export async function registerRoutes(app: Express): Promise<Server> {
         reportId: id,
         oldStatus: null,
         newStatus: "pending",
-        note: "Report submitted successfully. Under review by municipal authorities.",
+        note: `Report submitted successfully. Routed to ${routedDepartment} for review.`,
         authorName: "System",
         isAdminUpdate: false,
       });
@@ -386,7 +538,14 @@ export async function registerRoutes(app: Express): Promise<Server> {
       // Run AI analysis in the background (non-blocking)
       analyzeWithAI(title, description, category).then(async (aiResult) => {
         if (aiResult && report.id) {
-          await storage.updateReportAI(report.id, aiResult.aiSummary, aiResult.aiTags, aiResult.aiPriorityReason, aiResult.priority);
+          const routedTag = `department:${routedDepartment.toLowerCase().replace(/\s+/g, "_")}`;
+          await storage.updateReportAI(
+            report.id,
+            aiResult.aiSummary,
+            [...(aiResult.aiTags || []), routedTag],
+            aiResult.aiPriorityReason,
+            aiResult.priority,
+          );
         }
       }).catch(() => {});
 
@@ -795,7 +954,8 @@ export async function registerRoutes(app: Express): Promise<Server> {
 
   app.get("/api/stats", async (req: Request, res: Response) => {
     try {
-      const all = await storage.getAllReports();
+      // Fetch all reports (high limit to cover real-world scale)
+      const all = await storage.getAllReports(100000, 0);
       const resolved = all.filter(r => r.status === "resolved");
       const resolutionTimes = resolved
         .filter(r => r.resolvedAt && r.createdAt)

@@ -61,6 +61,7 @@ export default function ProfileScreen() {
   const [editName, setEditName] = useState(user?.fullName || '');
   const [editPhone, setEditPhone] = useState(user?.phone || '');
   const [editWard, setEditWard] = useState(user?.wardNumber || '');
+  const [phoneConsent, setPhoneConsent] = useState(false);
   const webTopInset = Platform.OS === 'web' ? 67 : 0;
 
   const handleSave = async () => {
@@ -68,7 +69,14 @@ export default function ProfileScreen() {
       Alert.alert('Error', 'Name cannot be empty');
       return;
     }
-    await updateProfile({ fullName: editName.trim(), phone: editPhone.trim(), wardNumber: editWard.trim() || undefined });
+    if (editPhone.trim().length > 0 && !phoneConsent) {
+      Alert.alert('Consent required', 'Please confirm consent to store your phone number, or clear the phone field.');
+      return;
+    }
+    await updateProfile(
+      { fullName: editName.trim(), phone: editPhone.trim(), wardNumber: editWard.trim() || undefined },
+      editPhone.trim().length > 0 ? phoneConsent : undefined,
+    );
     setEditing(false);
     if (Platform.OS !== 'web') {
       Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
@@ -149,6 +157,21 @@ export default function ProfileScreen() {
               placeholder="Ward / locality"
               placeholderTextColor="rgba(255,255,255,0.5)"
             />
+            {editPhone.trim().length > 0 ? (
+              <Pressable
+                style={profileStyles.phoneConsentRow}
+                onPress={() => setPhoneConsent((p) => !p)}
+                accessibilityRole="checkbox"
+                accessibilityState={{ checked: phoneConsent }}
+              >
+                <View style={[profileStyles.phoneConsentBox, phoneConsent && profileStyles.phoneConsentBoxOn]}>
+                  {phoneConsent ? <MaterialCommunityIcons name="check" size={14} color="#fff" /> : null}
+                </View>
+                <Text style={profileStyles.phoneConsentText}>
+                  I consent to storing this phone number for notifications (see Privacy Policy).
+                </Text>
+              </Pressable>
+            ) : null}
             <View style={profileStyles.editActions}>
               <Pressable style={profileStyles.cancelBtn} onPress={() => setEditing(false)}>
                 <Text style={profileStyles.cancelText}>Cancel</Text>
@@ -167,6 +190,7 @@ export default function ProfileScreen() {
               setEditName(user?.fullName || '');
               setEditPhone(user?.phone || '');
               setEditWard(user?.wardNumber || '');
+              setPhoneConsent(!!user?.phone);
               setEditing(true);
             }}>
               <MaterialCommunityIcons name="pencil" size={14} color="#fff" />
@@ -288,6 +312,34 @@ const profileStyles = StyleSheet.create({
   },
   editText: { fontSize: 12, fontFamily: 'Inter_600SemiBold', color: '#fff' },
   editForm: { width: '100%', gap: 10, marginTop: 8 },
+  phoneConsentRow: {
+    flexDirection: 'row',
+    alignItems: 'flex-start',
+    gap: 10,
+    marginTop: 4,
+    paddingHorizontal: 2,
+  },
+  phoneConsentBox: {
+    width: 20,
+    height: 20,
+    borderRadius: 5,
+    borderWidth: 1.5,
+    borderColor: 'rgba(255,255,255,0.5)',
+    alignItems: 'center',
+    justifyContent: 'center',
+    marginTop: 2,
+  },
+  phoneConsentBoxOn: {
+    backgroundColor: colors.accent,
+    borderColor: colors.accent,
+  },
+  phoneConsentText: {
+    flex: 1,
+    fontSize: 12,
+    fontFamily: 'Inter_400Regular',
+    color: 'rgba(255,255,255,0.85)',
+    lineHeight: 17,
+  },
   editInput: {
     backgroundColor: 'rgba(255,255,255,0.15)',
     borderRadius: 10, paddingHorizontal: 14, paddingVertical: 12,

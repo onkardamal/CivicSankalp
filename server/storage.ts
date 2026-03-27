@@ -40,6 +40,7 @@ export interface IStorage {
     latitude: number;
     longitude: number;
     address: string;
+    wardNumber?: string;
     imageUris: string[];
     reporterId: string;
     reporterName: string;
@@ -154,6 +155,7 @@ export class DrizzleStorage implements IStorage {
     latitude: number;
     longitude: number;
     address: string;
+    wardNumber?: string;
     imageUris: string[];
     reporterId: string;
     reporterName: string;

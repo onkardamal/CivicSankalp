@@ -1,6 +1,6 @@
 import React, { useCallback, useState, useMemo, useRef, useEffect } from 'react';
 import { View, Text, StyleSheet, FlatList, Pressable, RefreshControl, Platform, TextInput, ActivityIndicator, Dimensions } from 'react-native';
-import MapView, { Marker } from 'react-native-maps';
+import MapView, { Marker } from '@/components/MapView';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { MaterialCommunityIcons, Ionicons } from '@expo/vector-icons';
 import { LinearGradient } from 'expo-linear-gradient';
@@ -46,6 +46,7 @@ export default function HomeScreen() {
   const [viewMode, setViewMode] = useState<'list' | 'map'>('list');
   const [activeCategory, setActiveCategory] = useState<IssueCategory | 'all'>('all');
   const debounceTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const [isRefreshing, setIsRefreshing] = useState(false);
 
   const {
     data,
@@ -110,8 +111,13 @@ export default function HomeScreen() {
   }, [reports, debouncedSearch, activeCategory]);
 
   const onRefresh = useCallback(async () => {
-    await refreshUser();
-    await refetch();
+    setIsRefreshing(true);
+    try {
+      await refreshUser();
+      await refetch();
+    } finally {
+      setIsRefreshing(false);
+    }
   }, [refreshUser, refetch]);
 
   const renderHeader = () => (
@@ -309,7 +315,7 @@ export default function HomeScreen() {
           ListHeaderComponent={renderHeader}
           ListEmptyComponent={renderEmpty}
           refreshControl={
-            <RefreshControl refreshing={false} onRefresh={onRefresh} tintColor={colors.primary} />
+            <RefreshControl refreshing={isRefreshing} onRefresh={onRefresh} tintColor={colors.primary} />
           }
           contentContainerStyle={[styles.list, { paddingBottom: Platform.OS === 'web' ? 34 + 84 : 100 }]}
           showsVerticalScrollIndicator={false}

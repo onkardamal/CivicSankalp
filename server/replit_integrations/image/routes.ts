@@ -7,7 +7,8 @@ export function registerImageRoutes(app: Express): void {
       const { prompt, size = "1024x1024" } = req.body;
 
       if (!prompt) {
-        return res.status(400).json({ error: "Prompt is required" });
+        res.status(400).json({ error: "Prompt is required" });
+        return;
       }
 
       const response = await openai.images.generate({
@@ -17,7 +18,11 @@ export function registerImageRoutes(app: Express): void {
         size: size as "1024x1024" | "512x512" | "256x256",
       });
 
-      const imageData = response.data[0];
+      const imageData = response.data?.[0];
+      if (!imageData) {
+        res.status(500).json({ error: "No image generated" });
+        return;
+      }
       res.json({
         url: imageData.url,
         b64_json: imageData.b64_json,

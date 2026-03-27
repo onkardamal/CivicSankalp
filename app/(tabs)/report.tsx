@@ -28,8 +28,10 @@ export default function ReportScreen() {
   const [imageUris, setImageUris] = useState<string[]>([]);
   const [location, setLocation] = useState<{ latitude: number; longitude: number } | null>(null);
   const [address, setAddress] = useState('');
+  const [wardNumber, setWardNumber] = useState('');
   const [loadingLocation, setLoadingLocation] = useState(false);
   const [locationError, setLocationError] = useState('');
+  const [locationNotice, setLocationNotice] = useState('');
   const [validatingImage, setValidatingImage] = useState(false);
   const [isEmergency, setIsEmergency] = useState(false);
   const [titleTouched, setTitleTouched] = useState(false);
@@ -124,10 +126,12 @@ export default function ReportScreen() {
   async function captureLocation() {
     setLoadingLocation(true);
     setLocationError('');
+    setLocationNotice('');
     try {
       if (Platform.OS === 'web') {
         setLocation({ latitude: 12.9716, longitude: 77.5946 });
         setAddress('Bengaluru, Karnataka, India');
+        setWardNumber('');
         if (typeof navigator !== 'undefined' && navigator.geolocation) {
           navigator.geolocation.getCurrentPosition(
             (position) => {
@@ -143,6 +147,7 @@ export default function ReportScreen() {
         if (status !== 'granted') {
           setLocation({ latitude: 12.9716, longitude: 77.5946 });
           setAddress('Bengaluru, Karnataka, India (default)');
+          setLocationNotice('Location permission denied. Using default Bengaluru location. You can retry after enabling permission.');
           setLoadingLocation(false);
           return;
         }
@@ -158,14 +163,22 @@ export default function ReportScreen() {
           if (geo) {
             const parts = [geo.street, geo.district, geo.city, geo.region].filter(Boolean);
             setAddress(parts.join(', '));
+            const wardGuess =
+              (geo as any).subregion ||
+              (geo as any).district ||
+              (geo as any).cityDistrict ||
+              '';
+            setWardNumber(wardGuess ? String(wardGuess).slice(0, 50) : '');
           }
         } catch {
           setAddress(`${loc.coords.latitude.toFixed(4)}, ${loc.coords.longitude.toFixed(4)}`);
+          setWardNumber('');
         }
       }
     } catch (e) {
       setLocation({ latitude: 12.9716, longitude: 77.5946 });
       setAddress('Bengaluru, Karnataka, India (default)');
+      setLocationNotice('Could not fetch precise location. Using default Bengaluru location for now.');
     } finally {
       setLoadingLocation(false);
     }
@@ -241,6 +254,7 @@ export default function ReportScreen() {
         latitude: location.latitude,
         longitude: location.longitude,
         address: address || 'Unknown location',
+        wardNumber: wardNumber || undefined,
         imageUris: serverImageUrls,
         reporterId: userId,
         isEmergency,
@@ -270,20 +284,38 @@ export default function ReportScreen() {
     },
     onError: (err: Error) => {
       if (err.message.startsWith('409:')) {
+        let duplicateId: string | null = null;
+        let dupMessage = 'A similar report may already exist nearby. Submit anyway?';
         try {
-          const jsonStr = err.message.substring(err.message.indexOf(':') + 1).trim();
+          const afterCode = err.message.slice(err.message.indexOf(':') + 1).trim();
+          const jsonStart = afterCode.indexOf('{');
+          const jsonStr = jsonStart >= 0 ? afterCode.slice(jsonStart) : afterCode;
           const parsed = JSON.parse(jsonStr);
-          Alert.alert(
-            'Similar Issue Found',
-            parsed.message,
-            [
-              { text: 'View Existing', onPress: () => router.push({ pathname: '/report/[id]', params: { id: parsed.duplicateId } }) },
-              { text: 'Submit Anyway', onPress: () => submitMutation.mutate({ ignoreDuplicate: true }) },
-              { text: 'Cancel', style: 'cancel' }
-            ]
-          );
-          return;
-        } catch (e) {}
+          if (parsed?.duplicateId && parsed?.message) {
+            duplicateId = parsed.duplicateId;
+            dupMessage = parsed.message;
+          }
+        } catch {
+          // JSON parse failed — use generic message
+        }
+
+        if (Platform.OS !== 'web') {
+          const buttons: any[] = [
+            { text: 'Cancel', style: 'cancel' },
+            { text: 'Submit Anyway', onPress: () => submitMutation.mutate({ ignoreDuplicate: true }) },
+          ];
+          if (duplicateId) {
+            buttons.unshift({ text: 'View Existing', onPress: () => router.push({ pathname: '/report/[id]', params: { id: duplicateId! } }) });
+          }
+          Alert.alert('Similar Issue Found', dupMessage, buttons);
+        } else {
+          // Web: window.confirm() is reliably supported
+          const proceed = window.confirm(`Similar Issue Found\n\n${dupMessage}\n\nClick OK to submit anyway, or Cancel to go back.`);
+          if (proceed) {
+            submitMutation.mutate({ ignoreDuplicate: true });
+          }
+        }
+        return;
       }
       Alert.alert('Error', err.message);
     },
@@ -302,14 +334,8 @@ export default function ReportScreen() {
       Alert.alert('Almost there', missing.join('\n'));
       return;
     }
-    Alert.alert(
-      'Submit Report?',
-      `Submit "${title.trim()}" as a ${isEmergency ? 'URGENT ' : ''}civic issue report?\n\nOnce submitted, it will be reviewed by municipal authorities. You will earn 5 impact points.`,
-      [
-        { text: 'Cancel', style: 'cancel' },
-        { text: 'Submit', onPress: () => submitMutation.mutate({}) },
-      ]
-    );
+    // Submit directly — form validation above is sufficient guard
+    submitMutation.mutate({});
   }
 
   return (
@@ -430,6 +456,7 @@ export default function ReportScreen() {
                 <MaterialCommunityIcons name="map-marker-check" size={24} color={colors.accent} />
                 <View style={styles.locationDetails}>
                   <Text style={styles.locationAddress} numberOfLines={2}>{address}</Text>
+                  {wardNumber ? <Text style={styles.locationWard}>Detected ward/locality: {wardNumber}</Text> : null}
                   <Text style={styles.locationCoords}>
                     {location.latitude.toFixed(6)}, {location.longitude.toFixed(6)}
                   </Text>
@@ -439,6 +466,7 @@ export default function ReportScreen() {
                 </Pressable>
               </View>
             ) : null}
+            {locationNotice ? <Text style={styles.locationNotice}>{locationNotice}</Text> : null}
           </View>
         </View>
 
@@ -678,11 +706,24 @@ const styles = StyleSheet.create({
     color: colors.text,
     lineHeight: 20,
   },
+  locationWard: {
+    fontSize: 12,
+    fontFamily: 'Inter_600SemiBold',
+    color: colors.primaryLight,
+    marginTop: 2,
+  },
   locationCoords: {
     fontSize: 11,
     fontFamily: 'Inter_400Regular',
     color: colors.textTertiary,
     marginTop: 2,
+  },
+  locationNotice: {
+    marginTop: 10,
+    fontSize: 12,
+    fontFamily: 'Inter_400Regular',
+    color: colors.error,
+    lineHeight: 17,
   },
   submitButton: {
     backgroundColor: colors.accent,

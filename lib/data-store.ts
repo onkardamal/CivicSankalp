@@ -22,14 +22,33 @@ export async function getUserProfile(userId: string): Promise<UserProfile | null
   }
 }
 
-export async function upsertUserProfile(id: string, fullName: string, phone: string, wardNumber?: string): Promise<UserProfile> {
-  const res = await apiRequest('POST', '/api/citizens', { id, fullName, phone, wardNumber });
+export async function upsertUserProfile(
+  id: string,
+  fullName: string,
+  phone: string,
+  wardNumber?: string,
+  phoneConsent?: boolean,
+): Promise<UserProfile> {
+  const headers: Record<string, string> = {};
+  if (phone.trim().length > 0 && phoneConsent) {
+    headers['X-Phone-Consent'] = 'true';
+  }
+  const res = await apiRequest('POST', '/api/citizens', { id, fullName, phone, wardNumber }, headers);
   const data = await res.json();
   return mapProfile(data);
 }
 
-export async function updateUserProfile(userId: string, updates: Partial<UserProfile>): Promise<UserProfile> {
-  const res = await apiRequest('PATCH', `/api/citizens/${userId}`, updates, { 'X-User-Id': userId });
+export async function updateUserProfile(
+  userId: string,
+  updates: Partial<UserProfile>,
+  phoneConsent?: boolean,
+): Promise<UserProfile> {
+  const phoneVal = updates.phone;
+  const headers: Record<string, string> = { 'X-User-Id': userId };
+  if (typeof phoneVal === 'string' && phoneVal.trim().length > 0 && phoneConsent) {
+    headers['X-Phone-Consent'] = 'true';
+  }
+  const res = await apiRequest('PATCH', `/api/citizens/${userId}`, updates, headers);
   const data = await res.json();
   return mapProfile(data);
 }
@@ -73,6 +92,7 @@ export async function createReport(input: {
   latitude: number;
   longitude: number;
   address: string;
+  wardNumber?: string;
   imageUris: string[];
   reporterId: string;
   isEmergency?: boolean;

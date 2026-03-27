@@ -20,44 +20,59 @@ declare module "http" {
 
 function setupCors(app: express.Application) {
   app.use((req, res, next) => {
-    const origins = new Set<string>();
+    const origin = req.header("origin");
+
+    const allowed = new Set<string>();
 
     if (process.env.REPLIT_DEV_DOMAIN) {
-      origins.add(`https://${process.env.REPLIT_DEV_DOMAIN}`);
+      allowed.add(`https://${process.env.REPLIT_DEV_DOMAIN}`);
     }
-
     if (process.env.REPLIT_DOMAINS) {
       process.env.REPLIT_DOMAINS.split(",").forEach((d) => {
-        origins.add(`https://${d.trim()}`);
+        const t = d.trim();
+        if (t) allowed.add(`https://${t}`);
+      });
+    }
+    if (process.env.EXPO_PUBLIC_DOMAIN) {
+      const d = process.env.EXPO_PUBLIC_DOMAIN.trim();
+      allowed.add(/^https?:\/\//i.test(d) ? d : `https://${d}`);
+    }
+    if (process.env.ALLOWED_ORIGINS) {
+      process.env.ALLOWED_ORIGINS.split(",").forEach((o) => {
+        const t = o.trim();
+        if (t) allowed.add(t);
       });
     }
 
-    const origin = req.header("origin");
+    const isAllowedOrigin = (o: string | undefined): boolean => {
+      if (!o) return false;
+      if (allowed.has(o)) return true;
+      if (
+        o.startsWith("http://localhost:") ||
+        o.startsWith("http://127.0.0.1:") ||
+        /^http:\/\/(192\.168|10\.|172\.(1[6-9]|2[0-9]|3[0-1]))\./.test(o)
+      ) {
+        return true;
+      }
+      return false;
+    };
 
-    // Allow localhost origins for Expo web development (any port)
-    // Also allow LAN IP accesses (e.g., 192.168.x.x, 10.x.x.x) for physical devices
-    const isLocalhostOrLAN =
-      origin?.startsWith("http://localhost:") ||
-      origin?.startsWith("http://127.0.0.1:") ||
-      origin?.match(/^http:\/\/(192\.168|10\.|172\.(1[6-9]|2[0-9]|3[0-1]))\./);
-
-    // If EXPO_PUBLIC_DOMAIN is defined, explicitly add it
-    if (process.env.EXPO_PUBLIC_DOMAIN) {
-      origins.add(`https://${process.env.EXPO_PUBLIC_DOMAIN}`);
-    }
-
-    if (origin && (origins.has(origin) || isLocalhostOrLAN)) {
+    if (origin && isAllowedOrigin(origin)) {
       res.header("Access-Control-Allow-Origin", origin);
       res.header(
         "Access-Control-Allow-Methods",
         "GET, POST, PUT, PATCH, DELETE, OPTIONS",
       );
-      res.header("Access-Control-Allow-Headers", "Content-Type, X-User-Id, Authorization");
+      res.header(
+        "Access-Control-Allow-Headers",
+        "Content-Type, X-User-Id, Authorization, X-Phone-Consent, X-Requested-With",
+      );
       res.header("Access-Control-Allow-Credentials", "true");
+      res.header("Vary", "Origin");
     }
 
     if (req.method === "OPTIONS") {
-      return res.sendStatus(200);
+      return res.sendStatus(204);
     }
 
     next();

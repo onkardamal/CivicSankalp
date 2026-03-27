@@ -16,11 +16,14 @@ export default function OnboardingScreen() {
   const [phone, setPhone] = useState('');
   const [ward, setWard] = useState('');
   const [consented, setConsented] = useState(false);
+  const [phoneConsent, setPhoneConsent] = useState(false);
   const [loading, setLoading] = useState(false);
   const qc = useQueryClient();
   const webTopInset = Platform.OS === 'web' ? 67 : 0;
 
-  const canSubmit = name.trim().length > 0 && consented;
+  const needsPhoneConsent = phone.trim().length > 0;
+  const canSubmit =
+    name.trim().length > 0 && consented && (!needsPhoneConsent || phoneConsent);
 
   const handleStart = async () => {
     if (!name.trim()) return;
@@ -33,7 +36,7 @@ export default function OnboardingScreen() {
       if (Platform.OS !== 'web') {
         Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
       }
-      await login(name.trim(), phone.trim(), ward.trim());
+      await login(name.trim(), phone.trim(), ward.trim(), needsPhoneConsent ? phoneConsent : undefined);
       qc.invalidateQueries();
       router.replace('/(tabs)');
     } catch (e) {
@@ -95,6 +98,23 @@ export default function OnboardingScreen() {
               />
               <Text style={styles.inputNote}>Used only for status update notifications. We do not share your number.</Text>
             </View>
+
+            {needsPhoneConsent ? (
+              <Pressable
+                style={styles.consentRow}
+                onPress={() => setPhoneConsent((p) => !p)}
+                accessibilityRole="checkbox"
+                accessibilityState={{ checked: phoneConsent }}
+              >
+                <View style={[styles.checkbox, phoneConsent && styles.checkboxChecked]}>
+                  {phoneConsent && <MaterialCommunityIcons name="check" size={14} color="#fff" />}
+                </View>
+                <Text style={styles.consentText}>
+                  I consent to CivicSankalp storing my phone number for status notifications, as described in the{' '}
+                  <Text style={styles.consentLink} onPress={() => router.push('/privacy' as any)}>Privacy Policy</Text>.
+                </Text>
+              </Pressable>
+            ) : null}
             <TextInput
               style={styles.input}
               placeholder="Ward / locality (optional)"

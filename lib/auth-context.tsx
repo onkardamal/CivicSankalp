@@ -12,8 +12,8 @@ interface AuthContextValue {
   userId: string | null;
   isLoading: boolean;
   isOnboarded: boolean;
-  login: (name: string, phone: string, ward?: string) => Promise<void>;
-  updateProfile: (updates: Partial<UserProfile>) => Promise<void>;
+  login: (name: string, phone: string, ward?: string, phoneConsent?: boolean) => Promise<void>;
+  updateProfile: (updates: Partial<UserProfile>, phoneConsent?: boolean) => Promise<void>;
   refreshUser: () => Promise<void>;
   deleteUserAccount: () => Promise<void>;
 }
@@ -58,18 +58,18 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     }
   }
 
-  async function login(name: string, phone: string, ward?: string) {
+  async function login(name: string, phone: string, ward?: string, phoneConsent?: boolean) {
     const id = await getOrCreateUserId();
     setUserId(id);
-    const profile = await upsertUserProfile(id, name.trim(), phone, ward);
+    const profile = await upsertUserProfile(id, name.trim(), phone, ward, phoneConsent);
     setUser(profile);
     setIsOnboarded(true);
     await AsyncStorage.setItem(ONBOARDED_KEY, 'true');
   }
 
-  async function updateProfileFn(updates: Partial<UserProfile>) {
+  async function updateProfileFn(updates: Partial<UserProfile>, phoneConsent?: boolean) {
     if (!userId) return;
-    const updated = await updateUserProfile(userId, updates);
+    const updated = await updateUserProfile(userId, updates, phoneConsent);
     setUser(updated);
   }
 
