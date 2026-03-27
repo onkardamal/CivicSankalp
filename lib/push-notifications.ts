@@ -1,9 +1,17 @@
 import { Platform } from 'react-native';
-import * as Notifications from 'expo-notifications';
 import Constants from 'expo-constants';
 
+/** Expo Go (SDK 53+) cannot load remote push APIs — importing expo-notifications throws. */
+function canUseExpoPushModule(): boolean {
+  if (Platform.OS === 'web') return false;
+  if (Constants.appOwnership === 'expo') return false;
+  return true;
+}
+
 export async function registerForPushNotificationsAsync(): Promise<string | null> {
-  if (Platform.OS === 'web') return null;
+  if (!canUseExpoPushModule()) return null;
+
+  const Notifications = await import('expo-notifications');
 
   const { status: existingStatus } = await Notifications.getPermissionsAsync();
   let finalStatus = existingStatus;
