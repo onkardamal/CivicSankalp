@@ -7,7 +7,6 @@ import {
   NativeUserLocation,
   useCurrentPosition,
 } from "@maplibre/maplibre-react-native";
-import type { StyleSpecification } from "@maplibre/maplibre-gl-style-spec";
 
 type LatLng = { latitude: number; longitude: number };
 
@@ -90,30 +89,10 @@ function zoomFromLatitudeDelta(latDelta: number | undefined): number {
   return clamp(z, 2, 18);
 }
 
-const OSM_RASTER_STYLE: StyleSpecification = {
-  version: 8,
-  name: "OSM Raster",
-  sources: {
-    osm: {
-      type: "raster",
-      tiles: ["https://tile.openstreetmap.org/{z}/{x}/{y}.png"],
-      tileSize: 256,
-      attribution: "© OpenStreetMap contributors",
-    },
-  },
-  layers: [
-    {
-      id: "background",
-      type: "background",
-      paint: { "background-color": "#e5e7eb" },
-    },
-    {
-      id: "osm",
-      type: "raster",
-      source: "osm",
-    },
-  ],
-};
+// NOTE: `tile.openstreetmap.org` often rejects native SDK tile requests (HTTP 400/403)
+// due to usage policy / missing headers. Use MapLibre's public demo tiles instead
+// for development to avoid blank maps.
+const MAP_STYLE_URL = "https://demotiles.maplibre.org/style.json";
 
 export default function MapView({
   style,
@@ -146,7 +125,7 @@ export default function MapView({
   return (
     <Map
       style={style as any}
-      mapStyle={OSM_RASTER_STYLE}
+      mapStyle={MAP_STYLE_URL}
     >
       <Camera
         {...(cameraBounds

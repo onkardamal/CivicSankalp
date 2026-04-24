@@ -142,19 +142,32 @@ function sanitizeReportForViewer(report: Report, viewerId: string | undefined): 
   const ub = report.upvotedBy ?? [];
   const viewerHasUpvoted = v ? ub.includes(v) : false;
 
+  const normalizedImageUris = Array.isArray((report as any).imageUris)
+    ? ((report as any).imageUris as string[])
+        .map((u) => (typeof u === "string" ? u.trim() : ""))
+        .map((u) => {
+          // Normalize leaked object-store mount paths into our canonical served route.
+          const m = u.match(/\/public\/([a-f0-9-]+\.(?:jpg|jpeg|png|gif))$/i);
+          if (m?.[1]) return `/api/images/${m[1]}`;
+          return u;
+        })
+        .filter(Boolean)
+    : [];
+
   if (report.isAnonymous && v !== report.reporterId) {
     const { upvotedBy: _ub, ...rest } = report;
     return {
       ...rest,
       // Keep the field present for type safety, but do not leak voter ids for anonymous reports.
       upvotedBy: [],
+      imageUris: normalizedImageUris,
       reporterId: "",
       reporterName: "Anonymous Citizen",
       viewerHasUpvoted,
     };
   }
 
-  return { ...report, viewerHasUpvoted };
+  return { ...report, imageUris: normalizedImageUris, viewerHasUpvoted };
 }
 
 function requireCitizenOwnership(req: Request, res: Response, next: NextFunction): void {
@@ -240,6 +253,10 @@ function decodeBase64ImagePayload(imageBase64: string): Buffer {
 function buildObjectPublicUrl(filename: string): string | null {
   if (!PUBLIC_OBJECT_PATH) return null;
   const base = PUBLIC_OBJECT_PATH.replace(/\/+$/, "");
+  // Only treat PUBLIC_OBJECT_PATH as a public URL when it's actually a URL.
+  // Some platforms provide a filesystem-like mount path (e.g. "/replit-objstore-.../public"),
+  // which should NOT be stored as an image URL in reports.
+  if (!/^https?:\/\//i.test(base)) return null;
   return `${base}/${filename}`;
 }
 
@@ -253,8 +270,8 @@ async function uploadToCloudStorageIfConfigured(
     try {
       const target = path.join(PRIVATE_OBJECT_DIR, "public", filename);
       fs.writeFileSync(target, buffer);
-      const publicUrl = buildObjectPublicUrl(filename);
-      if (publicUrl) return publicUrl;
+      // Serve via our own `/api/images/:filename` so mobile + web resolve correctly.
+      return `/api/images/${filename}`;
     } catch {
       // fall through to next provider
     }
@@ -272,10 +289,8 @@ async function uploadToCloudStorageIfConfigured(
         contentType: mimeType || "application/octet-stream",
         public: true,
       });
-      if (PUBLIC_OBJECT_PATH) {
-        const explicit = buildObjectPublicUrl(filename);
-        if (explicit) return explicit;
-      }
+      const explicit = buildObjectPublicUrl(filename);
+      if (explicit) return explicit;
       return `https://storage.googleapis.com/${OBJECT_BUCKET}/public/${filename}`;
     } catch {
       // ignore and fallback
@@ -500,8 +515,7 @@ export async function registerRoutes(app: Express): Promise<Server> {
 
       const filePath = path.join(UPLOADS_DIR, filename);
       fs.writeFileSync(filePath, buffer);
-      const publicUrl = `${getRequestBaseUrl(req)}/api/images/${filename}`;
-      return res.json({ url: publicUrl });
+      return res.json({ url: `/api/images/${filename}` });
     } catch (e: any) {
       res.status(500).json({ error: e.message });
     }
@@ -514,14 +528,15 @@ export async function registerRoutes(app: Express): Promise<Server> {
         return res.status(400).json({ error: "Invalid filename" });
       }
       const filePath = path.join(UPLOADS_DIR, filename);
-      if (!fs.existsSync(filePath)) {
-        return res.status(404).json({ error: "Image not found" });
-      }
+      const altPath = PRIVATE_OBJECT_DIR ? path.join(PRIVATE_OBJECT_DIR, "public", filename) : "";
+      const existsPrimary = fs.existsSync(filePath);
+      const existsAlt = !!altPath && fs.existsSync(altPath);
+      if (!existsPrimary && !existsAlt) return res.status(404).json({ error: "Image not found" });
       const ext = filename.split(".").pop()?.toLowerCase();
       const contentType = ext === "png" ? "image/png" : ext === "gif" ? "image/gif" : "image/jpeg";
       res.setHeader("Content-Type", contentType);
       res.setHeader("Cache-Control", "public, max-age=31536000, immutable");
-      const fileBuffer = fs.readFileSync(filePath);
+      const fileBuffer = fs.readFileSync(existsPrimary ? filePath : altPath);
       return res.send(fileBuffer);
     } catch {
       return res.status(404).json({ error: "Image not found" });

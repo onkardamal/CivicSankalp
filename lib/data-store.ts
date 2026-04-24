@@ -300,6 +300,30 @@ function mapProfile(d: any): UserProfile {
   };
 }
 
+function normalizeImageUri(uri: unknown): string {
+  const u = typeof uri === 'string' ? uri.trim() : '';
+  if (!u) return '';
+
+  // If object storage mount paths leaked into DB (e.g. "/replit-objstore-.../public/<file>.jpg"),
+  // normalize them into our canonical served path.
+  const m = u.match(/\/public\/([a-f0-9-]+\.(?:jpg|jpeg|png|gif))$/i);
+  if (m?.[1]) return `/api/images/${m[1]}`;
+
+  // If we stored an absolute URL to our own `/api/images/...` in the past, rewrite to the current API origin.
+  // This avoids localhost vs 10.0.2.2 breakage across web/admin/mobile.
+  try {
+    const parsed = new URL(u);
+    if (parsed.pathname.startsWith('/api/images/')) {
+      const base = new URL(getApiUrl());
+      return `${base.origin}${parsed.pathname}`;
+    }
+  } catch {
+    // not an absolute URL
+  }
+
+  return u;
+}
+
 function mapReport(d: any): Report {
   return {
     id: d.id,
@@ -312,7 +336,7 @@ function mapReport(d: any): Report {
     longitude: d.longitude,
     address: d.address,
     wardNumber: d.wardNumber ?? d.ward_number,
-    imageUris: d.imageUris ?? d.image_uris ?? [],
+    imageUris: (d.imageUris ?? d.image_uris ?? []).map(normalizeImageUri).filter(Boolean),
     reporterId: d.reporterId ?? d.reporter_id,
     reporterName: d.reporterName ?? d.reporter_name,
     isAnonymous: d.isAnonymous ?? d.is_anonymous ?? false,
