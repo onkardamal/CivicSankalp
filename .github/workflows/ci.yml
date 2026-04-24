@@ -1,0 +1,54 @@
+name: CI
+
+on:
+  pull_request:
+  push:
+    branches: ["**"]
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: postgres
+          POSTGRES_DB: civicsankalp
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd="pg_isready -U postgres -d civicsankalp"
+          --health-interval=5s
+          --health-timeout=5s
+          --health-retries=10
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: "npm"
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Setup DB schema (Drizzle)
+        env:
+          DATABASE_URL: postgresql://postgres:postgres@localhost:5432/civicsankalp
+        run: npm run -s db:push
+
+      - name: Run checks (lint + typecheck + server build + smoke)
+        env:
+          DATABASE_URL: postgresql://postgres:postgres@localhost:5432/civicsankalp
+          ADMIN_PASSWORD: ci-admin-password
+          SESSION_SECRET: ci-session-secret-32-bytes-minimum........
+        run: npm run -s check
+
