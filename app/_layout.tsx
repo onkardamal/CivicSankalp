@@ -8,7 +8,7 @@ import { GestureHandlerRootView } from "react-native-gesture-handler";
 import { KeyboardProvider } from "react-native-keyboard-controller";
 import { useFonts, Inter_400Regular, Inter_600SemiBold, Inter_700Bold } from "@expo-google-fonts/inter";
 import { ErrorBoundary as AppCrashBoundary } from "@/components/ErrorBoundary";
-import { queryClient } from "@/lib/query-client";
+import { API_BASE_URL, queryClient } from "@/lib/query-client";
 import { AuthProvider, useAuth } from "@/lib/auth-context";
 import colors from "@/constants/colors";
 import { logAppError } from "@/lib/logger";
@@ -157,6 +157,10 @@ export default function RootLayout() {
     Inter_600SemiBold,
     Inter_700Bold,
   });
+
+  useEffect(() => {
+    console.log("📱 [DIAGNOSTIC] App Booted. Active API URL:", API_BASE_URL);
+  }, []);
 
   useEffect(() => {
     if (fontsLoaded || fontError) {

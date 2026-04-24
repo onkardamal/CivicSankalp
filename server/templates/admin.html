@@ -111,6 +111,10 @@
     .priority-num { font-weight: 600; font-size: 13px; width: 16px; }
     .priority-track { flex: 1; height: 5px; background: var(--border); border-radius: 3px; max-width: 60px; }
     .priority-fill { height: 5px; border-radius: 3px; }
+    .score-badge { display: inline-flex; align-items: center; justify-content: center; min-width: 34px; height: 22px; padding: 0 8px; border-radius: 999px; font-size: 12px; font-weight: 800; letter-spacing: 0.2px; border: 1px solid transparent; }
+    .score-red { background: rgba(239,68,68,0.14); color: #B91C1C; border-color: rgba(239,68,68,0.28); }
+    .score-yellow { background: rgba(245,158,11,0.16); color: #B45309; border-color: rgba(245,158,11,0.30); }
+    .score-green { background: rgba(16,185,129,0.14); color: #065F46; border-color: rgba(16,185,129,0.28); }
     .reporter { display: flex; align-items: center; gap: 8px; }
     .reporter-avatar { width: 28px; height: 28px; border-radius: 50%; background: var(--primary); color: #fff; display: flex; align-items: center; justify-content: center; font-size: 11px; font-weight: 700; flex-shrink: 0; }
     .reporter-name { font-size: 13px; font-weight: 500; }
@@ -174,6 +178,32 @@
       font-size: 14px; outline: none; resize: vertical; min-height: 80px; font-family: inherit; transition: border 0.15s;
     }
     textarea.note-input:focus { border-color: var(--primary-light); }
+
+    /* Proof of Fix */
+    .proof-wrap { display: none; }
+    .proof-wrap.show { display: block; }
+    .proof-card {
+      border: 1.5px dashed rgba(16,185,129,0.45);
+      background: rgba(16,185,129,0.06);
+      border-radius: 12px;
+      padding: 14px;
+    }
+    .proof-row { display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap; }
+    .proof-hint { font-size: 12px; color: var(--text-secondary); line-height: 1.4; }
+    .proof-meta { font-size: 12px; font-weight: 600; color: #065F46; }
+    .proof-preview {
+      margin-top: 10px;
+      width: 100%;
+      max-height: 260px;
+      border-radius: 12px;
+      border: 1px solid var(--border);
+      object-fit: cover;
+      display: none;
+      background: #fff;
+    }
+    .proof-preview.show { display: block; }
+    .proof-error { margin-top: 8px; font-size: 12px; color: var(--rejected); min-height: 16px; }
+    .proof-progress { margin-top: 8px; font-size: 12px; color: var(--text-secondary); min-height: 16px; }
     .update-btn {
       width: 100%; padding: 12px; border-radius: 10px; background: var(--primary); color: #fff;
       border: none; font-size: 15px; font-weight: 600; cursor: pointer; transition: opacity 0.15s; margin-top: 4px;
@@ -382,6 +412,7 @@
   let currentFilter = 'all';
   let departmentFilter = 'all';
   let currentReport = null;
+  let currentProof = { file: null, base64: null, mimeType: null, previewUrl: null };
   const TOKEN_KEY = 'civicsankalp_admin_token';
   const DISPLAY_NAME_KEY = 'civicsankalp_admin_display_name';
 
@@ -532,14 +563,17 @@
       return;
     }
     
-    // Sort: urgent first, then by date desc
+    // Sort: priority_score desc, then date desc (urgent is still visually flagged)
     const sorted = [...filtered].sort((a, b) => {
-      if (!!a.isEmergency !== !!b.isEmergency) return a.isEmergency ? -1 : 1;
+      const ap = Number.isFinite(+a.priorityScore) ? +a.priorityScore : (Number.isFinite(+a.priority) ? +a.priority : 1);
+      const bp = Number.isFinite(+b.priorityScore) ? +b.priorityScore : (Number.isFinite(+b.priority) ? +b.priority : 1);
+      if (bp !== ap) return bp - ap;
       return new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime();
     });
 
     const rows = sorted.map(r => {
-      const priorityColor = r.priority >= 8 ? '#EF4444' : r.priority >= 6 ? '#F59E0B' : '#10B981';
+      const score = Number.isFinite(+r.priorityScore) ? +r.priorityScore : (Number.isFinite(+r.priority) ? +r.priority : 1);
+      const scoreClass = score >= 8 ? 'score-red' : score >= 4 ? 'score-yellow' : 'score-green';
       const safeReporterName = r.isAnonymous ? 'Anonymous Citizen' : (r.reporterName || 'Citizen');
       const initials = safeReporterName.split(' ').map(n => n[0]).join('').toUpperCase().slice(0, 2);
       const dateStr = new Date(r.createdAt).toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: 'numeric' });
@@ -556,12 +590,7 @@
           <td><span class="category-badge">${CATEGORY_LABELS[r.category] || r.category}</span></td>
           <td><span class="status-badge status-${r.status}">${STATUS_LABELS[r.status] || r.status}</span></td>
           <td>
-            <div class="priority-bar">
-              <span class="priority-num" style="color:${priorityColor}">${r.priority}</span>
-              <div class="priority-track">
-                <div class="priority-fill" style="width:${r.priority*10}%; background:${priorityColor}"></div>
-              </div>
-            </div>
+            <span class="score-badge ${scoreClass}" title="AI-calculated priority (1-10)">${score}</span>
           </td>
           <td>
             <div class="reporter">
@@ -580,6 +609,7 @@
   async function openReport(id) {
     currentReport = allReports.find(r => r.id === id);
     if (!currentReport) return;
+    currentProof = { file: null, base64: null, mimeType: null, previewUrl: null };
     
     const r = currentReport;
     const [updatesRes] = await Promise.all([fetch(`${API}/api/reports/${id}/updates`)]);
@@ -628,6 +658,8 @@
       ? `Closed in ${resolvedIn} day(s) from first report.`
       : `Open for ${daysOpen} day(s) since submission.`;
 
+    const score = Number.isFinite(+r.priorityScore) ? +r.priorityScore : (Number.isFinite(+r.priority) ? +r.priority : 1);
+    const scoreClass = score >= 8 ? 'score-red' : score >= 4 ? 'score-yellow' : 'score-green';
     document.getElementById('modal-body').innerHTML = `
       ${urgentHtml}
       ${aiHtml}
@@ -641,8 +673,8 @@
           <p><span class="category-badge">${CATEGORY_LABELS[r.category] || r.category}</span></p>
         </div>
         <div class="modal-section" style="margin:0">
-          <label>Priority</label>
-          <p style="font-weight:600; font-size:20px">${r.priority}/10</p>
+          <label>Priority score</label>
+          <p><span class="score-badge ${scoreClass}" style="height:28px; font-size:14px" title="AI-calculated priority (1-10)">${score}/10</span></p>
         </div>
         <div class="modal-section" style="margin:0">
           <label>Reporter</label>
@@ -698,6 +730,22 @@
             ).join('')}
           </select>
         </div>
+        <div class="modal-section proof-wrap" id="proof-wrap">
+          <label>Proof of Fix (required for Resolved)</label>
+          <div class="proof-card">
+            <div class="proof-row">
+              <div class="proof-hint">
+                Upload an “after” photo showing the issue is fixed.<br/>
+                This will be shown to the citizen as visual proof.
+              </div>
+              <div class="proof-meta" id="proof-meta"></div>
+            </div>
+            <input type="file" id="proof-file" accept="image/*" style="margin-top:10px" />
+            <img id="proof-preview" class="proof-preview" alt="Proof of Fix preview" />
+            <div class="proof-progress" id="proof-progress"></div>
+            <div class="proof-error" id="proof-error"></div>
+          </div>
+        </div>
         <div class="modal-section">
           <label>Your name (shown on timeline)</label>
           <input type="text" class="admin-name-input" id="admin-display-name" placeholder="e.g. BBMP Ward Officer" maxlength="100" autocomplete="name" />
@@ -706,12 +754,109 @@
           <label>Admin Note</label>
           <textarea class="note-input" id="admin-note" placeholder="Add a note about this status change..."></textarea>
         </div>
-        <button class="update-btn" onclick="updateStatus()">Update Status</button>
+        <button class="update-btn" id="update-status-btn" onclick="updateStatus()">Update Status</button>
       </div>`;
     
     const nameInput = document.getElementById('admin-display-name');
     if (nameInput) nameInput.value = sessionStorage.getItem(DISPLAY_NAME_KEY) || '';
+
+    const statusSel = document.getElementById('new-status-select');
+    const proofFile = document.getElementById('proof-file');
+    if (statusSel) statusSel.addEventListener('change', onStatusSelectionChange);
+    if (proofFile) proofFile.addEventListener('change', onProofFileChange);
+    onStatusSelectionChange();
     document.getElementById('modal-overlay').classList.add('open');
+  }
+
+  function onStatusSelectionChange() {
+    const statusSel = document.getElementById('new-status-select');
+    const wrap = document.getElementById('proof-wrap');
+    const btn = document.getElementById('update-status-btn');
+    if (!statusSel || !wrap || !btn) return;
+
+    const isResolved = statusSel.value === 'resolved';
+    wrap.classList.toggle('show', isResolved);
+    validateResolveReady();
+  }
+
+  function setProofUi({ meta, previewUrl, error, progress }) {
+    const metaEl = document.getElementById('proof-meta');
+    const prev = document.getElementById('proof-preview');
+    const errEl = document.getElementById('proof-error');
+    const progEl = document.getElementById('proof-progress');
+    if (metaEl) metaEl.textContent = meta || '';
+    if (errEl) errEl.textContent = error || '';
+    if (progEl) progEl.textContent = progress || '';
+    if (prev) {
+      if (previewUrl) {
+        prev.src = previewUrl;
+        prev.classList.add('show');
+      } else {
+        prev.removeAttribute('src');
+        prev.classList.remove('show');
+      }
+    }
+  }
+
+  async function onProofFileChange(e) {
+    const file = e?.target?.files?.[0];
+    currentProof = { file: null, base64: null, mimeType: null, previewUrl: null };
+    setProofUi({ meta: '', previewUrl: null, error: '', progress: '' });
+    if (!file) {
+      validateResolveReady();
+      return;
+    }
+    if (!file.type || !file.type.startsWith('image/')) {
+      setProofUi({ error: 'Please select an image file (jpg/png/gif).', progress: '' });
+      validateResolveReady();
+      return;
+    }
+    if (file.size > 3 * 1024 * 1024) {
+      setProofUi({ error: 'Image too large. Please upload under 3MB.', progress: '' });
+      validateResolveReady();
+      return;
+    }
+
+    const previewUrl = URL.createObjectURL(file);
+    currentProof.previewUrl = previewUrl;
+    setProofUi({ meta: `${file.name} • ${(file.size / 1024).toFixed(0)}KB`, previewUrl, error: '', progress: 'Preparing…' });
+
+    try {
+      const base64 = await fileToDataUrlBase64(file);
+      currentProof = { file, base64, mimeType: file.type || 'image/jpeg', previewUrl };
+      setProofUi({ meta: `${file.name} • ${(file.size / 1024).toFixed(0)}KB`, previewUrl, error: '', progress: 'Ready.' });
+    } catch {
+      setProofUi({ meta: '', previewUrl, error: 'Could not read image. Please try another file.', progress: '' });
+    } finally {
+      validateResolveReady();
+    }
+  }
+
+  function validateResolveReady() {
+    const statusSel = document.getElementById('new-status-select');
+    const btn = document.getElementById('update-status-btn');
+    const errEl = document.getElementById('proof-error');
+    if (!statusSel || !btn) return;
+    const isResolved = statusSel.value === 'resolved';
+    if (!isResolved) {
+      if (errEl) errEl.textContent = '';
+      btn.disabled = false;
+      return;
+    }
+    const ok = !!(currentProof && currentProof.base64);
+    btn.disabled = !ok;
+    if (!ok && errEl && !errEl.textContent) {
+      errEl.textContent = 'Proof of Fix is required before resolving.';
+    }
+  }
+
+  function fileToDataUrlBase64(file) {
+    return new Promise((resolve, reject) => {
+      const reader = new FileReader();
+      reader.onerror = () => reject(new Error('read failed'));
+      reader.onload = () => resolve(String(reader.result || ''));
+      reader.readAsDataURL(file);
+    });
   }
 
   async function updateStatus() {
@@ -721,8 +866,14 @@
     const rawName = document.getElementById('admin-display-name').value.trim();
     const authorName = rawName || 'Municipal Admin';
     sessionStorage.setItem(DISPLAY_NAME_KEY, authorName);
+
+    if (newStatus === 'resolved' && !(currentProof && currentProof.base64)) {
+      setProofUi({ error: 'Proof of Fix is required before resolving.', progress: '' });
+      validateResolveReady();
+      return;
+    }
     
-    const btn = document.querySelector('.update-btn');
+    const btn = document.getElementById('update-status-btn') || document.querySelector('.update-btn');
     btn.disabled = true;
     btn.textContent = 'Updating...';
     
@@ -730,7 +881,14 @@
       const res = await fetch(`${API}/api/reports/${currentReport.id}/status`, {
         method: 'PATCH',
         headers: authHeaders(),
-        body: JSON.stringify({ status: newStatus, note, authorName })
+        body: JSON.stringify({
+          status: newStatus,
+          note,
+          authorName,
+          ...(newStatus === 'resolved'
+            ? { resolutionImageBase64: currentProof.base64, resolutionImageMimeType: currentProof.mimeType }
+            : {}),
+        })
       });
       
       if (res.status === 401) {
@@ -757,6 +915,10 @@
   function closeModalDirect() {
     document.getElementById('modal-overlay').classList.remove('open');
     currentReport = null;
+    try {
+      if (currentProof?.previewUrl) URL.revokeObjectURL(currentProof.previewUrl);
+    } catch {}
+    currentProof = { file: null, base64: null, mimeType: null, previewUrl: null };
   }
 
   function showSection(name) {

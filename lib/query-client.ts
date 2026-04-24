@@ -1,43 +1,19 @@
 import { fetch } from "expo/fetch";
 import { QueryClient, QueryFunction } from "@tanstack/react-query";
 
-import Constants from 'expo-constants';
 import { Platform } from 'react-native';
 
 /**
  * Gets the base URL for the Express API server (e.g., "http://localhost:3000")
  * @returns {string} The API base URL
  */
+export const API_BASE_URL = Platform.OS === 'web'
+  ? 'http://localhost:5000'
+  : (process.env.EXPO_PUBLIC_API_URL || 'http://localhost:5000');
+
 export function getApiUrl(): string {
-  const explicitApiUrl = process.env.EXPO_PUBLIC_API_URL?.trim();
-  if (explicitApiUrl) {
-    return new URL(explicitApiUrl).href;
-  }
-
-  const host = process.env.EXPO_PUBLIC_DOMAIN?.trim();
-  if (host) {
-    const withProtocol = /^https?:\/\//i.test(host) ? host : `https://${host}`;
-    return new URL(withProtocol).href;
-  }
-
-  // Mobile development fallback (Expo Go local IP resolution)
-  const hostUri = Constants.expoConfig?.hostUri;
-  if (hostUri) {
-    let devHost = hostUri.split(':')[0];
-    // Android emulator cannot reach the dev machine via localhost/127.0.0.1
-    if (Platform.OS === 'android' && (devHost === 'localhost' || devHost === '127.0.0.1')) {
-      devHost = '10.0.2.2';
-    }
-    return `http://${devHost}:5000/`;
-  }
-
-  // Android Emulator fallback
-  if (Platform.OS === 'android') {
-    return 'http://10.0.2.2:5000/';
-  }
-
-  // Web development fallback
-  return "http://localhost:5000/";
+  // Ensure it always ends with a slash so `new URL(route, base)` resolves correctly.
+  return new URL(API_BASE_URL.endsWith('/') ? API_BASE_URL : `${API_BASE_URL}/`).href;
 }
 
 async function throwIfResNotOk(res: Response) {

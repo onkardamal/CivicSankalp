@@ -62,17 +62,23 @@ export interface IStorage {
     description: string;
     category: string;
     priority: number;
+    priorityScore?: number;
     latitude: number;
     longitude: number;
     address: string;
     wardNumber?: string;
     imageUris: string[];
+    resolutionImageUrl?: string | null;
     reporterId: string;
     reporterName: string;
     isAnonymous?: boolean;
     isEmergency?: boolean;
   }): Promise<Report>;
-  updateReportStatus(id: string, status: string, resolvedAt?: Date | null): Promise<Report | undefined>;
+  updateReportStatus(
+    id: string,
+    status: string,
+    params?: { resolvedAt?: Date | null; resolutionImageUrl?: string | null },
+  ): Promise<Report | undefined>;
   updateReportAI(id: string, aiSummary: string, aiTags: string[], aiPriorityReason: string, priority: number): Promise<void>;
   deleteReport(id: string): Promise<void>;
 
@@ -149,7 +155,12 @@ export class DrizzleStorage implements IStorage {
   }
 
   async getAllReports(limit: number = 50, offset: number = 0): Promise<Report[]> {
-    return db.select().from(reports).orderBy(desc(reports.createdAt)).limit(limit).offset(offset);
+    return db
+      .select()
+      .from(reports)
+      .orderBy(desc(reports.priorityScore), desc(reports.createdAt))
+      .limit(limit)
+      .offset(offset);
   }
 
   async getMyReports(reporterId: string): Promise<Report[]> {
@@ -178,11 +189,13 @@ export class DrizzleStorage implements IStorage {
     description: string;
     category: string;
     priority: number;
+    priorityScore?: number;
     latitude: number;
     longitude: number;
     address: string;
     wardNumber?: string;
     imageUris: string[];
+    resolutionImageUrl?: string | null;
     reporterId: string;
     reporterName: string;
     isAnonymous?: boolean;
@@ -192,17 +205,23 @@ export class DrizzleStorage implements IStorage {
       ...data,
       isAnonymous: data.isAnonymous ?? false,
       isEmergency: data.isEmergency ?? false,
+      ...(typeof data.priorityScore === "number" ? { priorityScore: data.priorityScore } : {}),
     }).returning();
     return report;
   }
 
-  async updateReportStatus(id: string, status: string, resolvedAt?: Date | null): Promise<Report | undefined> {
+  async updateReportStatus(
+    id: string,
+    status: string,
+    params?: { resolvedAt?: Date | null; resolutionImageUrl?: string | null },
+  ): Promise<Report | undefined> {
     const [updated] = await db
       .update(reports)
       .set({
         status,
         updatedAt: new Date(),
-        ...(resolvedAt === undefined ? {} : { resolvedAt }),
+        ...(params?.resolvedAt === undefined ? {} : { resolvedAt: params.resolvedAt }),
+        ...(params?.resolutionImageUrl === undefined ? {} : { resolutionImageUrl: params.resolutionImageUrl }),
       })
       .where(eq(reports.id, id))
       .returning();

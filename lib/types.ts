@@ -25,6 +25,7 @@ export interface Report {
   address: string;
   wardNumber?: string;
   imageUris: string[];
+  resolutionImageUrl?: string | null;
   reporterId: string;
   reporterName: string;
   isAnonymous?: boolean;

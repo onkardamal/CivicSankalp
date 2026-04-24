@@ -27,6 +27,13 @@ function resolveImageUri(uri: string): string | null {
   return null;
 }
 
+function hoursBetween(start: string, end: string): number | null {
+  const a = new Date(start).getTime();
+  const b = new Date(end).getTime();
+  if (!Number.isFinite(a) || !Number.isFinite(b) || b < a) return null;
+  return Math.max(0, Math.round(((b - a) / (1000 * 60 * 60)) * 10) / 10);
+}
+
 function timeAgo(dateStr: string): string {
   const diff = Date.now() - new Date(dateStr).getTime();
   const mins = Math.floor(diff / 60000);
@@ -53,6 +60,13 @@ export default function ReportCard({ report, onPress }: { report: Report; onPres
   const statusAccent = report.isEmergency
     ? colors.error
     : colors.status[report.status]?.icon ?? colors.primary;
+
+  const beforeImage = report.imageUris?.[0] ? resolveImageUri(report.imageUris[0]) : null;
+  const afterImage = report.resolutionImageUrl ? resolveImageUri(report.resolutionImageUrl) : null;
+  const resolvedHours =
+    report.status === 'resolved' && report.resolvedAt
+      ? hoursBetween(report.createdAt, report.resolvedAt)
+      : null;
 
   const [localUpvoteCount, setLocalUpvoteCount] = useState(report.upvoteCount ?? 0);
   const [localUpvoted, setLocalUpvoted] = useState(() => isUpvotedByViewer(report, userId));
@@ -113,6 +127,15 @@ export default function ReportCard({ report, onPress }: { report: Report; onPres
         pressed && styles.cardPressed,
       ]}
     >
+      {report.status === 'resolved' && (
+        <View style={styles.resolvedBanner}>
+          <Text style={styles.resolvedBannerText}>🎉 Action Taken: Your report was resolved!</Text>
+          {resolvedHours != null && (
+            <Text style={styles.resolvedBannerSubtext}>Resolved in {resolvedHours} hours.</Text>
+          )}
+        </View>
+      )}
+
       {report.isEmergency && (
         <View style={styles.urgentBanner}>
           <MaterialCommunityIcons name="alert-circle" size={13} color="#fff" />
@@ -134,6 +157,36 @@ export default function ReportCard({ report, onPress }: { report: Report; onPres
 
       <Text style={styles.title} numberOfLines={2}>{report.title}</Text>
       <Text style={styles.description} numberOfLines={2}>{report.description}</Text>
+
+      {report.status === 'resolved' && (beforeImage || afterImage) ? (
+        <View style={styles.beforeAfterWrap}>
+          <Text style={styles.beforeAfterTitle}>Before &amp; After</Text>
+          <View style={styles.beforeAfterRow}>
+            <View style={styles.beforeAfterCol}>
+              <Text style={styles.beforeAfterLabel}>Before</Text>
+              {beforeImage ? (
+                <Image source={{ uri: beforeImage }} style={styles.beforeAfterImage} contentFit="cover" />
+              ) : (
+                <View style={[styles.beforeAfterImage, styles.thumbnailPlaceholder]}>
+                  <MaterialCommunityIcons name="image-off-outline" size={20} color={colors.textTertiary} />
+                  <Text style={styles.thumbnailPlaceholderText}>Unavailable</Text>
+                </View>
+              )}
+            </View>
+            <View style={styles.beforeAfterCol}>
+              <Text style={styles.beforeAfterLabel}>After</Text>
+              {afterImage ? (
+                <Image source={{ uri: afterImage }} style={styles.beforeAfterImage} contentFit="cover" />
+              ) : (
+                <View style={[styles.beforeAfterImage, styles.thumbnailPlaceholder]}>
+                  <MaterialCommunityIcons name="image-off-outline" size={20} color={colors.textTertiary} />
+                  <Text style={styles.thumbnailPlaceholderText}>Awaiting proof</Text>
+                </View>
+              )}
+            </View>
+          </View>
+        </View>
+      ) : null}
 
       {report.imageUris.length > 0 && (
         <View style={styles.imageRow}>
@@ -209,6 +262,26 @@ const styles = StyleSheet.create({
     overflow: 'hidden',
     ...shadows.md,
   } as object,
+  resolvedBanner: {
+    backgroundColor: '#10B98112',
+    borderWidth: 1,
+    borderColor: '#10B98135',
+    paddingHorizontal: 12,
+    paddingVertical: 10,
+    borderRadius: 14,
+    marginBottom: 12,
+  },
+  resolvedBannerText: {
+    fontSize: 13,
+    fontFamily: 'Inter_700Bold',
+    color: '#065F46',
+  },
+  resolvedBannerSubtext: {
+    marginTop: 3,
+    fontSize: 12,
+    fontFamily: 'Inter_400Regular',
+    color: colors.textSecondary,
+  },
   cardUrgent: {
     borderColor: '#ef444430',
     backgroundColor: '#fff9f9',
@@ -268,6 +341,39 @@ const styles = StyleSheet.create({
     lineHeight: 19,
     marginBottom: 10,
   },
+  beforeAfterWrap: {
+    backgroundColor: colors.surfaceSecondary,
+    borderRadius: 14,
+    padding: 12,
+    marginBottom: 12,
+    borderWidth: 1,
+    borderColor: colors.borderLight,
+  },
+  beforeAfterTitle: {
+    fontSize: 12,
+    fontFamily: 'Inter_700Bold',
+    color: colors.text,
+    marginBottom: 10,
+  },
+  beforeAfterRow: {
+    flexDirection: 'row',
+    gap: 10,
+  },
+  beforeAfterCol: {
+    flex: 1,
+    gap: 6,
+  },
+  beforeAfterLabel: {
+    fontSize: 11,
+    fontFamily: 'Inter_600SemiBold',
+    color: colors.textSecondary,
+  },
+  beforeAfterImage: {
+    width: '100%',
+    height: 120,
+    borderRadius: 12,
+    backgroundColor: colors.surface,
+  } as object,
   imageRow: {
     flexDirection: 'row',
     gap: 8,

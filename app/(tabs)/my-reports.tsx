@@ -140,7 +140,7 @@ export default function MyReportsScreen() {
   const qc = useQueryClient();
   const [isRefreshing, setIsRefreshing] = useState(false);
 
-  const { data: reports = [], isLoading, refetch } = useQuery({
+  const { data: reports = [], isLoading, isError, error, refetch } = useQuery({
     queryKey: ['myReports', userId],
     queryFn: () => getMyReports(userId!),
     enabled: !!userId,
@@ -207,6 +207,25 @@ export default function MyReportsScreen() {
               <View style={[emptyStyles.skeletonLine, { width: '60%', opacity: 0.2 }]} />
             </View>
           ))}
+        </View>
+      );
+    }
+
+    if (isError) {
+      const msg = error instanceof Error ? error.message : 'Failed to load reports';
+      return (
+        <View style={emptyStyles.empty}>
+          <MaterialCommunityIcons name="cloud-alert-outline" size={48} color={colors.textTertiary} />
+          <Text style={emptyStyles.emptyTitle}>Couldn&apos;t load your reports</Text>
+          <Text style={emptyStyles.emptyText}>{msg}</Text>
+          <Pressable
+            onPress={() => refetch()}
+            style={({ pressed }) => [{ marginTop: 10, paddingHorizontal: 14, paddingVertical: 10, borderRadius: 10, backgroundColor: colors.primary }, pressed && { opacity: 0.9 }]}
+            accessibilityRole="button"
+            accessibilityLabel="Retry loading my reports"
+          >
+            <Text style={{ color: '#fff', fontFamily: 'Inter_600SemiBold' }}>Try again</Text>
+          </Pressable>
         </View>
       );
     }

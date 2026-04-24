@@ -88,7 +88,10 @@ export async function getMyReports(userId: string): Promise<Report[]> {
     credentials: 'include',
     headers: { 'X-User-Id': userId },
   });
-  if (!res.ok) throw new Error('Failed to fetch reports');
+  if (!res.ok) {
+    const text = await res.text().catch(() => '');
+    throw new Error(`${res.status}: ${text || 'Failed to fetch reports'}`);
+  }
   const data = await res.json();
   return data.map(mapReport);
 }
@@ -337,6 +340,7 @@ function mapReport(d: any): Report {
     address: d.address,
     wardNumber: d.wardNumber ?? d.ward_number,
     imageUris: (d.imageUris ?? d.image_uris ?? []).map(normalizeImageUri).filter(Boolean),
+    resolutionImageUrl: normalizeImageUri(d.resolutionImageUrl ?? d.resolution_image_url) || null,
     reporterId: d.reporterId ?? d.reporter_id,
     reporterName: d.reporterName ?? d.reporter_name,
     isAnonymous: d.isAnonymous ?? d.is_anonymous ?? false,

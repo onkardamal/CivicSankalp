@@ -154,6 +154,16 @@ function sanitizeReportForViewer(report: Report, viewerId: string | undefined): 
         .filter(Boolean)
     : [];
 
+  const normalizedResolutionImageUrl = (() => {
+    const raw = (report as any)?.resolutionImageUrl;
+    const u = typeof raw === "string" ? raw.trim() : "";
+    if (!u) return null;
+    // Normalize leaked object-store mount paths into our canonical served route.
+    const m = u.match(/\/public\/([a-f0-9-]+\.(?:jpg|jpeg|png|gif))$/i);
+    if (m?.[1]) return `/api/images/${m[1]}`;
+    return u;
+  })();
+
   if (report.isAnonymous && v !== report.reporterId) {
     const { upvotedBy: _ub, ...rest } = report;
     return {
@@ -161,13 +171,14 @@ function sanitizeReportForViewer(report: Report, viewerId: string | undefined): 
       // Keep the field present for type safety, but do not leak voter ids for anonymous reports.
       upvotedBy: [],
       imageUris: normalizedImageUris,
+      resolutionImageUrl: normalizedResolutionImageUrl,
       reporterId: "",
       reporterName: "Anonymous Citizen",
       viewerHasUpvoted,
     };
   }
 
-  return { ...report, imageUris: normalizedImageUris, viewerHasUpvoted };
+  return { ...report, imageUris: normalizedImageUris, resolutionImageUrl: normalizedResolutionImageUrl, viewerHasUpvoted };
 }
 
 function requireCitizenOwnership(req: Request, res: Response, next: NextFunction): void {
@@ -217,6 +228,12 @@ function sanitizeString(s: unknown, maxLen = 500): string {
 
 /** Max decoded image size (bytes) — enforced before processing or writing to disk */
 const MAX_IMAGE_BYTES = 3 * 1024 * 1024;
+
+function clampPriorityScore(n: unknown, fallback = 1): number {
+  const v = typeof n === "number" ? n : Number(n);
+  if (!Number.isFinite(v)) return fallback;
+  return Math.min(10, Math.max(1, Math.round(v)));
+}
 
 function validateIndiaPhoneOptional(phone: string): { ok: true } | { ok: false; error: string } {
   const t = phone.trim();
@@ -789,6 +806,7 @@ export async function registerRoutes(app: Express): Promise<Server> {
       const id = randomUUID();
       const routedDepartment = inferDepartmentFromCategory(category);
       const normalizedWard = inferWardNumber(wardNumber, address);
+      const priorityScore = clampPriorityScore((req.body as any)?.priorityScore ?? (req.body as any)?.priority_score, 1);
 
       const report = await storage.createReport({
         id,
@@ -796,6 +814,7 @@ export async function registerRoutes(app: Express): Promise<Server> {
         description: sanitizeString(description, 2000),
         category,
         priority: 5,
+        priorityScore,
         latitude,
         longitude,
         address: sanitizeString(address || "Unknown location", 500),
@@ -1228,7 +1247,7 @@ export async function registerRoutes(app: Express): Promise<Server> {
   // Admin: update report status
   app.patch("/api/reports/:id/status", requireAdmin, async (req: Request, res: Response) => {
     try {
-      const { status, note, authorName } = req.body;
+      const { status, note, authorName, resolutionImageUrl, resolutionImageBase64, resolutionImageMimeType } = req.body;
       if (!status) return res.status(400).json({ error: "status required" });
       const validStatuses = ["pending", "verified", "in_progress", "resolved", "rejected"];
       if (!validStatuses.includes(status)) {
@@ -1238,13 +1257,54 @@ export async function registerRoutes(app: Express): Promise<Server> {
       const report = await storage.getReportById(String(req.params.id));
       if (!report) return res.status(404).json({ error: "Report not found" });
 
+      let finalResolutionUrl: string | null | undefined = undefined;
+      if (status === "resolved") {
+        if (typeof resolutionImageUrl === "string" && resolutionImageUrl.trim()) {
+          finalResolutionUrl = sanitizeString(resolutionImageUrl, 2000);
+        } else if (typeof resolutionImageBase64 === "string" && resolutionImageBase64.trim()) {
+          const mt = typeof resolutionImageMimeType === "string" ? resolutionImageMimeType : "image/jpeg";
+          if (resolutionImageBase64.length > 6_000_000) {
+            return res.status(400).json({ error: "Resolution image payload too large" });
+          }
+          let buffer: Buffer;
+          try {
+            buffer = decodeBase64ImagePayload(resolutionImageBase64);
+          } catch {
+            return res.status(400).json({ error: "Invalid base64 resolution image" });
+          }
+          if (buffer.length > MAX_IMAGE_BYTES) {
+            return res
+              .status(400)
+              .json({ error: `Resolution image must be under ${Math.floor(MAX_IMAGE_BYTES / (1024 * 1024))}MB` });
+          }
+          const ext = mt === "image/png" ? "png" : mt === "image/gif" ? "gif" : "jpg";
+          const filename = `${randomUUID()}.${ext}`;
+          const cloudUrl = await uploadToCloudStorageIfConfigured(filename, buffer, mt || "image/jpeg");
+          if (cloudUrl) {
+            finalResolutionUrl = cloudUrl;
+          } else {
+            const filePath = path.join(UPLOADS_DIR, filename);
+            fs.writeFileSync(filePath, buffer);
+            finalResolutionUrl = `/api/images/${filename}`;
+          }
+        } else {
+          return res.status(400).json({ error: "resolutionImageUrl or resolutionImageBase64 is required when resolving a report" });
+        }
+      } else if (status !== "resolved" && report.status === "resolved") {
+        // If moving away from resolved, clear proof-of-fix + resolvedAt (caller already clears resolvedAt below).
+        finalResolutionUrl = null;
+      }
+
       const resolvedAt =
         status === "resolved"
           ? new Date()
           : report.resolvedAt
             ? null
             : undefined;
-      const updated = await storage.updateReportStatus(String(req.params.id), status, resolvedAt);
+      const updated = await storage.updateReportStatus(String(req.params.id), status, {
+        resolvedAt,
+        ...(finalResolutionUrl === undefined ? {} : { resolutionImageUrl: finalResolutionUrl }),
+      });
 
       await storage.createStatusUpdate({
         id: randomUUID(),
@@ -1270,13 +1330,18 @@ export async function registerRoutes(app: Express): Promise<Server> {
 
         if (citizen.expoPushToken) {
           const prettyStatus = status === "in_progress" ? "In Progress" : status[0].toUpperCase() + status.slice(1);
+          const body =
+            status === "resolved"
+              ? `Action taken: "${report.title}" was resolved. Tap to see proof.`
+              : `"${report.title}" is now ${prettyStatus}.`;
           void sendExpoPushNotification({
             expoPushToken: citizen.expoPushToken,
             title: "CivicSankalp: Report Status Updated",
-            body: `"${report.title}" is now ${prettyStatus}.`,
+            body,
             data: {
               reportId: report.id,
               status,
+              ...(finalResolutionUrl ? { resolutionImageUrl: finalResolutionUrl } : {}),
             },
           });
         }

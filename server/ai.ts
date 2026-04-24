@@ -106,25 +106,16 @@ function geminiClient(): GoogleGenerativeAI | null {
   return new GoogleGenerativeAI(key);
 }
 
-function azureOpenAIClient(): OpenAI | null {
-  const apiKey = process.env.AZURE_OPENAI_API_KEY?.trim();
-  const endpoint = process.env.AZURE_OPENAI_ENDPOINT?.trim();
-  const resourceName = process.env.AZURE_RESOURCE_NAME?.trim();
+function getAzureOpenAIConfig(): { endpoint: string; apiKey: string; apiVersion: string } | null {
+  const apiKey = process.env.AZURE_OPENAI_API_KEY?.trim() || "";
+  const endpoint = process.env.AZURE_OPENAI_ENDPOINT?.trim() || "";
+  const resourceName = process.env.AZURE_RESOURCE_NAME?.trim() || "";
+  const apiVersion = process.env.AZURE_OPENAI_API_VERSION?.trim() || "2025-01-01-preview";
 
-  // Prefer explicit endpoint (as provided by Azure portal). Fall back to resource name.
-  const base =
-    endpoint ||
-    (resourceName ? `https://${resourceName}.openai.azure.com` : "");
-
+  const base = endpoint || (resourceName ? `https://${resourceName}.openai.azure.com` : "");
   if (!apiKey || !base) return null;
 
-  // Azure v1 API does not require api-version query param.
-  // If your resource is configured for a legacy API surface, use Azure's REST URL directly instead.
-  return new OpenAI({
-    apiKey,
-    baseURL: `${base.replace(/\/+$/, "")}/openai/v1/`,
-    defaultHeaders: { "api-key": apiKey },
-  });
+  return { endpoint: base.replace(/\/+$/, ""), apiKey, apiVersion };
 }
 
 function openAIClient(): OpenAI | null {
@@ -167,26 +158,54 @@ function isRetryableOpenAIError(e: unknown): boolean {
   return status === 429 || status === 500 || status === 502 || status === 503 || status === 504;
 }
 
+function isAzureVisionImageParseError(e: unknown): boolean {
+  const anyErr = e as any;
+  const msg = String(anyErr?.message ?? "");
+  const code = anyErr?.code ?? anyErr?.error?.code;
+  return code === "image_parse_error" || /image_parse_error|unsupported image/i.test(msg);
+}
+
 async function azureChatWithRetry(params: {
-  client: OpenAI;
   deployment: string;
   messages: OpenAI.Chat.Completions.ChatCompletionMessageParam[];
   maxTokens: number;
   responseFormat?: any;
 }): Promise<string> {
-  const { client, deployment, messages, maxTokens, responseFormat } = params;
+  const { deployment, messages, maxTokens, responseFormat } = params;
+  const cfg = getAzureOpenAIConfig();
+  if (!cfg) throw new AbortError(new Error("Azure OpenAI not configured"));
 
   return await pRetry(
     async () => {
       try {
-        const resp = await client.chat.completions.create({
-          model: deployment, // Azure uses deployment name here
-          messages,
-          max_tokens: maxTokens,
-          temperature: 0.2,
-          ...(responseFormat ? { response_format: responseFormat } : {}),
+        const url = new URL(
+          `${cfg.endpoint}/openai/deployments/${encodeURIComponent(deployment)}/chat/completions`,
+        );
+        url.searchParams.set("api-version", cfg.apiVersion);
+
+        const res = await fetch(url.toString(), {
+          method: "POST",
+          headers: {
+            "Content-Type": "application/json",
+            "api-key": cfg.apiKey,
+          },
+          body: JSON.stringify({
+            messages,
+            max_tokens: maxTokens,
+            temperature: 0.2,
+            ...(responseFormat ? { response_format: responseFormat } : {}),
+          }),
         });
-        return (resp.choices?.[0]?.message?.content ?? "").trim();
+
+        if (!res.ok) {
+          const text = await res.text().catch(() => "");
+          const err: any = new Error(text || `Azure OpenAI error (${res.status})`);
+          err.status = res.status;
+          throw err;
+        }
+
+        const data: any = await res.json();
+        return String(data?.choices?.[0]?.message?.content ?? "").trim();
       } catch (e) {
         if (isRetryableOpenAIError(e)) throw e;
         throw new AbortError(e as any);
@@ -316,8 +335,8 @@ export async function analyzeIssueWithAI(params: {
   }
 
   if (provider === "azure_openai") {
-    const client = azureOpenAIClient();
-    if (!client) return mockAnalyze(params.category);
+    const cfg = getAzureOpenAIConfig();
+    if (!cfg) return mockAnalyze(params.category);
 
     const deployment =
       process.env.AZURE_OPENAI_DEPLOYMENT?.trim() ||
@@ -349,7 +368,6 @@ export async function analyzeIssueWithAI(params: {
 
     try {
       const text = await azureChatWithRetry({
-        client,
         deployment,
         messages: [{ role: "user", content: prompt }],
         maxTokens: 400,
@@ -544,8 +562,8 @@ export async function validateImageWithAI(params: {
   }
 
   if (provider === "azure_openai") {
-    const client = azureOpenAIClient();
-    if (!client) {
+    const cfg = getAzureOpenAIConfig();
+    if (!cfg) {
       return strict
         ? { valid: false, reason: "AI validation is unavailable. Please try again." }
         : mockValidate();
@@ -563,20 +581,19 @@ export async function validateImageWithAI(params: {
       "Reject if it appears AI-generated, heavily edited, stock imagery, a screenshot from social media, or unrelated.\n" +
       "Return STRICT JSON: {\"valid\": boolean, \"reason\": string (<=120 chars)}. No extra text.";
 
-    const raw = params.imageBase64.replace(/^data:[^;]+;base64,/i, "").trim();
-    const mime = (params.mimeType || "image/jpeg").trim() || "image/jpeg";
-    const dataUrl = `data:${mime};base64,${raw}`;
+    // Strip any existing prefix and reconstruct it perfectly
+    const cleanBase64 = params.imageBase64.replace(/^data:image\/\w+;base64,/, "");
+    const azureImagePayload = `data:image/jpeg;base64,${cleanBase64}`;
 
     try {
       const text = await azureChatWithRetry({
-        client,
         deployment,
         messages: [
           {
             role: "user",
             content: [
               { type: "text", text: prompt },
-              { type: "image_url", image_url: { url: dataUrl } },
+              { type: "image_url", image_url: { url: azureImagePayload } },
             ] as any,
           },
         ],
@@ -601,6 +618,46 @@ export async function validateImageWithAI(params: {
       if (process.env.NODE_ENV !== "test") {
         const msg = e?.message ?? String(e);
         console.warn("[CivicSankalp][AI] Azure OpenAI image validation failed; falling back to mock:", msg);
+      }
+      // Some Azure deployments/accounts reject image payloads. Fall back to standard OpenAI if configured.
+      if (isAzureVisionImageParseError(e)) {
+        try {
+          const client = openAIClient();
+          if (client) {
+            const model = process.env.OPENAI_VISION_MODEL?.trim() || process.env.OPENAI_MODEL?.trim() || "gpt-4o-mini";
+            const text = await openAIChatWithRetry({
+              client,
+              model,
+              messages: [
+                {
+                  role: "user",
+                  content: [
+                    { type: "text", text: prompt },
+                    { type: "image_url", image_url: { url: azureImagePayload } },
+                  ] as any,
+                },
+              ],
+              maxTokens: 200,
+            });
+            const jsonStart = text.indexOf("{");
+            const jsonEnd = text.lastIndexOf("}");
+            const jsonStr = jsonStart >= 0 && jsonEnd > jsonStart ? text.slice(jsonStart, jsonEnd + 1) : text;
+            const parsed = JSON.parse(jsonStr) as Partial<ImageValidation>;
+            const valid = parsed.valid === true;
+            const reason =
+              typeof parsed.reason === "string" && parsed.reason.trim()
+                ? parsed.reason.trim().slice(0, 120)
+                : valid
+                  ? "Image appears relevant to a civic issue."
+                  : "Image does not appear to show a civic issue.";
+            return { valid, reason };
+          }
+        } catch (fallbackErr: any) {
+          if (process.env.NODE_ENV !== "test") {
+            const msg = fallbackErr?.message ?? String(fallbackErr);
+            console.warn("[CivicSankalp][AI] OpenAI fallback image validation failed:", msg);
+          }
+        }
       }
       return strict
         ? { valid: false, reason: "AI validation failed. Please retry in a moment." }
@@ -683,9 +740,9 @@ export async function triageImageWithAI(params: {
   const provider = getAIProvider();
   const strict = params.strict === true;
 
-  const raw = params.imageBase64.replace(/^data:[^;]+;base64,/i, "").trim();
-  const mime = (params.mimeType || "image/jpeg").trim() || "image/jpeg";
-  const dataUrl = `data:${mime};base64,${raw}`;
+  // Strip any existing prefix and reconstruct it perfectly
+  const cleanBase64 = params.imageBase64.replace(/^data:image\/\w+;base64,/, "");
+  const azureImagePayload = `data:image/jpeg;base64,${cleanBase64}`;
 
   const failOpen: ImageTriage = {
     isValid: true,
@@ -712,6 +769,7 @@ export async function triageImageWithAI(params: {
     "- description: detailed (<= 350 chars)\n" +
     "- category: one of [road, waste, water, electricity, drainage, public_safety, other]\n" +
     "- priority_score: 1-10\n" +
+    "To determine the 'priority_score' (1 to 10), you MUST analyze these 3 parameters: 1. Safety Hazard (Does this pose immediate physical danger to citizens?), 2. Public Health (Is there a risk of disease or sanitation issues?), 3. Infrastructure Disruption (Does this block major traffic or utility lines?). Weigh these parameters and output an integer from 1 (lowest) to 10 (highest emergency).\n" +
     "Reject if it appears AI-generated, heavily edited, stock imagery, or a screenshot.\n" +
     "Return STRICT JSON only with keys: isValid, reason, title, description, category, priority_score.";
 
@@ -719,18 +777,20 @@ export async function triageImageWithAI(params: {
 
   try {
     if (provider === "azure_openai") {
-      const client = azureOpenAIClient();
-      if (!client) return strict ? { isValid: false, reason: "AI triage is unavailable. Please try again." } : failOpen;
+      const cfg = getAzureOpenAIConfig();
+      if (!cfg) return strict ? { isValid: false, reason: "AI triage is unavailable. Please try again." } : failOpen;
 
       const deployment =
         process.env.AZURE_OPENAI_DEPLOYMENT?.trim() ||
         process.env.AZURE_OPENAI_DEPLOYMENT_VISION?.trim() ||
         "gpt-4o-deployment";
 
+      const payloadSizeKB = Math.round((cleanBase64.length * 3) / 4 / 1024);
+      console.log(`[CivicSankalp][AI] triageImageWithAI: provider=${provider}, deployment=${deployment}, imagePayloadKB=${payloadSizeKB}`);
+
       let text = "";
       try {
         text = await azureChatWithRetry({
-          client,
           deployment,
           messages: [
             { role: "system", content: system },
@@ -738,30 +798,61 @@ export async function triageImageWithAI(params: {
               role: "user",
               content: [
                 { type: "text", text: "Analyze this image and produce the JSON response." },
-                { type: "image_url", image_url: { url: dataUrl } },
+                { type: "image_url", image_url: { url: azureImagePayload } },
               ] as any,
             },
           ],
           maxTokens: 500,
           responseFormat,
         });
-      } catch {
+      } catch (firstErr: any) {
+        console.warn("[CivicSankalp][AI] Azure triage first attempt failed:", firstErr?.message?.slice?.(0, 300) ?? String(firstErr).slice(0, 300));
         // Some Azure setups may not support response_format; retry without it.
-        text = await azureChatWithRetry({
-          client,
-          deployment,
-          messages: [
-            { role: "system", content: system },
-            {
-              role: "user",
-              content: [
-                { type: "text", text: "Analyze this image and produce the JSON response." },
-                { type: "image_url", image_url: { url: dataUrl } },
-              ] as any,
-            },
-          ],
-          maxTokens: 500,
-        });
+        try {
+          text = await azureChatWithRetry({
+            deployment,
+            messages: [
+              { role: "system", content: system },
+              {
+                role: "user",
+                content: [
+                  { type: "text", text: "Analyze this image and produce the JSON response." },
+                  { type: "image_url", image_url: { url: azureImagePayload } },
+                ] as any,
+              },
+            ],
+            maxTokens: 500,
+          });
+        } catch (e: any) {
+          // If Azure rejects image payloads, fall back to standard OpenAI if available.
+          if (isAzureVisionImageParseError(e)) {
+            const client = openAIClient();
+            if (client) {
+              const model =
+                process.env.OPENAI_VISION_MODEL?.trim() || process.env.OPENAI_MODEL?.trim() || "gpt-4o-mini";
+              text = await openAIChatWithRetry({
+                client,
+                model,
+                messages: [
+                  { role: "system", content: system },
+                  {
+                    role: "user",
+                    content: [
+                      { type: "text", text: "Analyze this image and produce the JSON response." },
+                      { type: "image_url", image_url: { url: azureImagePayload } },
+                    ] as any,
+                  },
+                ],
+                maxTokens: 500,
+                responseFormat,
+              });
+            } else {
+              throw e;
+            }
+          } else {
+            throw e;
+          }
+        }
       }
 
       const parsed = JSON.parse(pickJsonObject(text)) as Partial<ImageTriage>;
@@ -808,7 +899,7 @@ export async function triageImageWithAI(params: {
               role: "user",
               content: [
                 { type: "text", text: "Analyze this image and produce the JSON response." },
-                { type: "image_url", image_url: { url: dataUrl } },
+                { type: "image_url", image_url: { url: azureImagePayload } },
               ] as any,
             },
           ],
@@ -825,7 +916,7 @@ export async function triageImageWithAI(params: {
               role: "user",
               content: [
                 { type: "text", text: "Analyze this image and produce the JSON response." },
-                { type: "image_url", image_url: { url: dataUrl } },
+                { type: "image_url", image_url: { url: azureImagePayload } },
               ] as any,
             },
           ],

@@ -282,6 +282,7 @@ function setupErrorHandler(app: express.Application) {
 
   const port = parseInt(process.env.PORT || "5000", 10);
   const isWindows = process.platform === "win32";
+  console.log("🖥️ [DIAGNOSTIC] Backend active. Awaiting Azure DB & AI requests on port 5000...");
   server.listen(
     {
       port,

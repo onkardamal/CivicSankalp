@@ -50,7 +50,7 @@ export default function ReportScreen() {
   }), []);
   const DEFAULT_ADDRESS = useCallback(() =>
     'D Y Patil School of Engineering and Management (DYPSEM), Kasaba Bawada, Kolhapur, Maharashtra, India (default)',
-  []);
+    []);
 
   function isLikelyInIndia(lat: number, lon: number): boolean {
     // Rough bounding box for India (incl. islands). Good enough to detect emulator default (Mountain View, CA).
@@ -59,35 +59,56 @@ export default function ReportScreen() {
 
   async function uriToBase64(uri: string): Promise<{ base64: string; mimeType: string }> {
     if (Platform.OS === 'web') {
-      const response = await fetch(uri);
-      const blob = await response.blob();
-      const mimeType = blob.type || 'image/jpeg';
+      // Compress on web too: resize to max 800px width and re-encode at low JPEG quality.
       return new Promise((resolve, reject) => {
-        const reader = new FileReader();
-        reader.onloadend = () => {
-          const result = reader.result as string;
-          const base64 = result.split(',')[1];
-          resolve({ base64, mimeType });
+        const img = new window.Image();
+        img.onload = () => {
+          try {
+            const MAX_WIDTH = 800;
+            const JPEG_QUALITY = 0.2;
+            let { width, height } = img;
+            if (width > MAX_WIDTH) {
+              height = Math.round(height * (MAX_WIDTH / width));
+              width = MAX_WIDTH;
+            }
+            const canvas = document.createElement('canvas');
+            canvas.width = width;
+            canvas.height = height;
+            const ctx = canvas.getContext('2d');
+            if (!ctx) { reject(new Error('Canvas context unavailable')); return; }
+            ctx.drawImage(img, 0, 0, width, height);
+            const dataUrl = canvas.toDataURL('image/jpeg', JPEG_QUALITY);
+            const base64 = dataUrl.split(',')[1];
+            resolve({ base64, mimeType: 'image/jpeg' });
+          } catch (e) {
+            reject(e);
+          }
         };
-        reader.onerror = reject;
-        reader.readAsDataURL(blob);
+        img.onerror = () => reject(new Error('Failed to load image for compression'));
+        img.src = uri;
       });
     } else {
       // Camera photos can be huge; resize/compress before base64 upload to avoid server limits.
       let uploadUri = uri;
       try {
+        console.log('[CivicSankalp] Compressing image:', uri.slice(0, 80));
         const manipulated = await ImageManipulator.manipulateAsync(
           uri,
-          [{ resize: { width: 1280 } }],
-          { compress: 0.55, format: ImageManipulator.SaveFormat.JPEG },
+          [{ resize: { width: 800 } }],
+          { compress: 0.2, format: ImageManipulator.SaveFormat.JPEG },
         );
-        if (manipulated?.uri) uploadUri = manipulated.uri;
-      } catch {
-        // Best-effort compression; fall back to original.
+        if (manipulated?.uri) {
+          uploadUri = manipulated.uri;
+          console.log('[CivicSankalp] Compressed URI:', uploadUri.slice(0, 80));
+        }
+      } catch (compressErr) {
+        console.warn('[CivicSankalp] Image compression failed, using original:', compressErr);
       }
       const base64 = await FileSystem.readAsStringAsync(uploadUri, {
         encoding: 'base64',
       });
+      const sizeKB = Math.round((base64.length * 3) / 4 / 1024);
+      console.log(`[CivicSankalp] Base64 payload size: ${sizeKB}KB (${base64.length} chars)`);
       // After manipulation we always save as JPEG
       return { base64, mimeType: 'image/jpeg' };
     }
@@ -104,18 +125,24 @@ export default function ReportScreen() {
       try {
         const { base64, mimeType } = await uriToBase64(uri);
         const apiUrl = new URL('/api/validate-image', getApiUrl());
+        console.log(`[CivicSankalp] Calling validate-image at ${apiUrl.toString()}, payload ${Math.round(base64.length / 1024)}KB`);
         const res = await fetch(apiUrl.toString(), {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({ imageBase64: base64, mimeType }),
         });
+        console.log(`[CivicSankalp] validate-image response: ${res.status}`);
         // Fail-open: validation should never block reporting if the AI service is down / rate-limited.
         if (!res.ok) {
+          const errText = await res.text().catch(() => '');
+          console.warn(`[CivicSankalp] validate-image failed (${res.status}):`, errText.slice(0, 300));
           validUris.push(uri);
           continue;
         }
         const result = await res.json();
+        console.log('[CivicSankalp] validate-image result:', JSON.stringify(result).slice(0, 500));
         if (result?.error) {
+          console.warn('[CivicSankalp] validate-image returned error:', result.error);
           validUris.push(uri);
           continue;
         }
@@ -135,7 +162,8 @@ export default function ReportScreen() {
           rejectedCount++;
           rejectedReason = result.reason || 'Image does not show a civic issue.';
         }
-      } catch {
+      } catch (validateErr) {
+        console.warn('[CivicSankalp] validateAndAddImages error:', validateErr);
         validUris.push(uri);
       }
     }
@@ -237,7 +265,7 @@ export default function ReportScreen() {
       Alert.alert('Voice transcription failed', e?.message ?? 'Please try again.');
       try {
         setRecording(null);
-      } catch {}
+      } catch { }
     } finally {
       setTranscribing(false);
     }
@@ -280,7 +308,7 @@ export default function ReportScreen() {
               setLocation({ latitude: position.coords.latitude, longitude: position.coords.longitude });
               setAddress(`${position.coords.latitude.toFixed(4)}, ${position.coords.longitude.toFixed(4)}`);
             },
-            () => {},
+            () => { },
             { timeout: 5000 }
           );
         }
@@ -364,7 +392,7 @@ export default function ReportScreen() {
 
   useEffect(() => {
     // Request mic permission early so the first tap is smooth.
-    Audio.requestPermissionsAsync().catch(() => {});
+    Audio.requestPermissionsAsync().catch(() => { });
   }, []);
 
   async function takePhoto() {
@@ -374,7 +402,12 @@ export default function ReportScreen() {
       return;
     }
 
-    const result = await ImagePicker.launchCameraAsync({ quality: 0.7 });
+    const result = await ImagePicker.launchCameraAsync({
+      quality: 0.2,
+      allowsEditing: true,
+      aspect: [4, 3],
+      exif: false,
+    });
 
     if (!result.canceled) {
       await validateAndAddImages([result.assets[0].uri]);
