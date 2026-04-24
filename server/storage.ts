@@ -15,8 +15,33 @@ import {
   type InsertUser,
 } from "@shared/schema";
 
-const pool = new Pool({ connectionString: process.env.DATABASE_URL });
+function shouldUseSsl(connectionString: string): boolean {
+  try {
+    const u = new URL(connectionString);
+    const sslmode = (u.searchParams.get("sslmode") || "").toLowerCase();
+    if (sslmode === "require" || sslmode === "verify-ca" || sslmode === "verify-full") return true;
+    const host = (u.hostname || "").toLowerCase();
+    if (host.endsWith(".postgres.database.azure.com")) return true;
+  } catch {
+    // If parsing fails, fall back to env flag.
+  }
+  return (process.env.PG_SSL || "").trim().toLowerCase() === "true";
+}
+
+const connectionString = process.env.DATABASE_URL || "";
+export const pool = new Pool({
+  connectionString,
+  // Azure Database for PostgreSQL (Flexible Server) requires SSL.
+  ...(connectionString && shouldUseSsl(connectionString)
+    ? { ssl: { rejectUnauthorized: false } }
+    : {}),
+});
 export const db = drizzle(pool);
+
+export async function assertDatabaseConnection(): Promise<void> {
+  if (!connectionString) throw new Error("DATABASE_URL is not set");
+  await pool.query("select 1 as ok");
+}
 
 export interface IStorage {
   // Citizen Profiles

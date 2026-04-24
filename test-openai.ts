@@ -1,14 +1,15 @@
 import OpenAI from "openai";
 
 const client = new OpenAI({
-  baseURL: "http://localhost:1106/modelfarm/openai",
-  apiKey: "_DUMMY_API_KEY_",
+  apiKey: process.env.AZURE_OPENAI_API_KEY,
+  baseURL: `https://${process.env.AZURE_RESOURCE_NAME}.openai.azure.com/openai/v1/`,
+  defaultHeaders: { "api-key": process.env.AZURE_OPENAI_API_KEY || "" },
 });
 
 async function test() {
   try {
     const response = await client.chat.completions.create({
-      model: "gpt-4o-mini",
+      model: process.env.AZURE_OPENAI_DEPLOYMENT || "gpt-4o-deployment",
       messages: [{ role: "user", content: "Hello" }],
       max_tokens: 10,
     });

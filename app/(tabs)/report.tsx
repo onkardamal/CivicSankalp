@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useCallback } from 'react';
 import { View, Text, StyleSheet, TextInput, Pressable, ScrollView, Alert, Platform, ActivityIndicator, KeyboardAvoidingView } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { MaterialCommunityIcons, Ionicons } from '@expo/vector-icons';
@@ -39,12 +39,18 @@ export default function ReportScreen() {
   const [descTouched, setDescTouched] = useState(false);
 
   // Default fallback (hardcoded for now): DYPSEM, Kasaba Bawada, Kolhapur
-  const DEFAULT_LOCATION = {
+  const DEFAULT_LOCATION = useCallback(() => ({
     latitude: 16.7321807,
     longitude: 74.2405188,
-  };
-  const DEFAULT_ADDRESS =
-    'D Y Patil School of Engineering and Management (DYPSEM), Kasaba Bawada, Kolhapur, Maharashtra, India (default)';
+  }), []);
+  const DEFAULT_ADDRESS = useCallback(() =>
+    'D Y Patil School of Engineering and Management (DYPSEM), Kasaba Bawada, Kolhapur, Maharashtra, India (default)',
+  []);
+
+  function isLikelyInIndia(lat: number, lon: number): boolean {
+    // Rough bounding box for India (incl. islands). Good enough to detect emulator default (Mountain View, CA).
+    return lat >= 6 && lat <= 37.5 && lon >= 68 && lon <= 97.5;
+  }
 
   async function uriToBase64(uri: string): Promise<{ base64: string; mimeType: string }> {
     if (Platform.OS === 'web') {
@@ -86,7 +92,16 @@ export default function ReportScreen() {
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({ imageBase64: base64, mimeType }),
         });
+        // Fail-open: validation should never block reporting if the AI service is down / rate-limited.
+        if (!res.ok) {
+          validUris.push(uri);
+          continue;
+        }
         const result = await res.json();
+        if (result?.error) {
+          validUris.push(uri);
+          continue;
+        }
         if (result.valid) {
           validUris.push(uri);
         } else {
@@ -128,18 +143,14 @@ export default function ReportScreen() {
     }
   }
 
-  useEffect(() => {
-    captureLocation();
-  }, []);
-
-  async function captureLocation() {
+  const captureLocation = useCallback(async () => {
     setLoadingLocation(true);
     setLocationError('');
     setLocationNotice('');
     try {
       if (Platform.OS === 'web') {
-        setLocation(DEFAULT_LOCATION);
-        setAddress(DEFAULT_ADDRESS);
+        setLocation(DEFAULT_LOCATION());
+        setAddress(DEFAULT_ADDRESS());
         setWardNumber('');
         if (typeof navigator !== 'undefined' && navigator.geolocation) {
           navigator.geolocation.getCurrentPosition(
@@ -154,8 +165,8 @@ export default function ReportScreen() {
       } else {
         const { status } = await Location.requestForegroundPermissionsAsync();
         if (status !== 'granted') {
-          setLocation(DEFAULT_LOCATION);
-          setAddress(DEFAULT_ADDRESS);
+          setLocation(DEFAULT_LOCATION());
+          setAddress(DEFAULT_ADDRESS());
           setLocationNotice('Location permission denied. Using default location. You can retry after enabling permission.');
           setLoadingLocation(false);
           return;
@@ -179,12 +190,27 @@ export default function ReportScreen() {
             setLocationNotice('GPS accuracy is low. Move closer to a window / open area for better precision.');
           }
         }
-        setLocation({ latitude: loc.coords.latitude, longitude: loc.coords.longitude });
+        const lat = loc.coords.latitude;
+        const lon = loc.coords.longitude;
+
+        // Harden for Android emulator: if location is clearly outside India, use local default.
+        if (!isLikelyInIndia(lat, lon)) {
+          setLocation(DEFAULT_LOCATION());
+          setAddress(DEFAULT_ADDRESS());
+          setWardNumber('');
+          setLocationNotice(
+            'Device location appears outside India (common on emulators). Using default Kolhapur location. Set emulator GPS via ⋮ → Location, then retry.',
+          );
+          setLoadingLocation(false);
+          return;
+        }
+
+        setLocation({ latitude: lat, longitude: lon });
 
         try {
           const [geo] = await Location.reverseGeocodeAsync({
-            latitude: loc.coords.latitude,
-            longitude: loc.coords.longitude,
+            latitude: lat,
+            longitude: lon,
           });
           if (geo) {
             const parts = [geo.street, geo.district, geo.city, geo.region].filter(Boolean);
@@ -202,32 +228,17 @@ export default function ReportScreen() {
         }
       }
     } catch {
-      setLocation(DEFAULT_LOCATION);
-      setAddress(DEFAULT_ADDRESS);
+      setLocation(DEFAULT_LOCATION());
+      setAddress(DEFAULT_ADDRESS());
       setLocationNotice('Could not fetch precise location. Using default location for now.');
     } finally {
       setLoadingLocation(false);
     }
-  }
+  }, [DEFAULT_ADDRESS, DEFAULT_LOCATION]);
 
-  async function pickImage() {
-    const { status } = await ImagePicker.requestMediaLibraryPermissionsAsync();
-    if (status !== 'granted') {
-      Alert.alert('Permission needed', 'Please allow access to your photo library.');
-      return;
-    }
-
-    const result = await ImagePicker.launchImageLibraryAsync({
-      mediaTypes: ['images'],
-      quality: 0.7,
-      allowsMultipleSelection: true,
-      selectionLimit: 5 - imageUris.length,
-    });
-
-    if (!result.canceled) {
-      await validateAndAddImages(result.assets.map(a => a.uri));
-    }
-  }
+  useEffect(() => {
+    captureLocation();
+  }, [captureLocation]);
 
   async function takePhoto() {
     const { status } = await ImagePicker.requestCameraPermissionsAsync();
@@ -455,10 +466,6 @@ export default function ReportScreen() {
                 <Pressable style={styles.imageButton} onPress={takePhoto}>
                   <MaterialCommunityIcons name="camera" size={24} color={colors.primary} />
                   <Text style={styles.imageButtonText}>Camera</Text>
-                </Pressable>
-                <Pressable style={styles.imageButton} onPress={pickImage}>
-                  <MaterialCommunityIcons name="image-multiple" size={24} color={colors.primary} />
-                  <Text style={styles.imageButtonText}>Gallery</Text>
                 </Pressable>
               </View>
             ) : null}

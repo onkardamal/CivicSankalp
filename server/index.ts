@@ -256,6 +256,28 @@ function setupErrorHandler(app: express.Application) {
   const { registerRoutes } = await import("./routes");
   const server = await registerRoutes(app);
 
+  try {
+    const { assertDatabaseConnection } = await import("./storage");
+    await assertDatabaseConnection();
+    const url = process.env.DATABASE_URL || "";
+    const isAzure = url.includes(".postgres.database.azure.com");
+    if (isAzure) {
+      let host = "azure";
+      try {
+        host = new URL(url).hostname || host;
+      } catch {
+        // ignore
+      }
+      if (host === "my-postgres-flex-server.postgres.database.azure.com") {
+        console.log("✅ Azure Cloud DB Connected: my-postgres-flex-server.postgres.database.azure.com.");
+      } else {
+        console.log(`✅ Azure Cloud DB Connected: ${host}.`);
+      }
+    }
+  } catch (e) {
+    console.error("Database connection check failed:", e);
+  }
+
   setupErrorHandler(app);
 
   const port = parseInt(process.env.PORT || "5000", 10);

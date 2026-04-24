@@ -8,7 +8,7 @@ import { storage } from "./storage";
 import { db } from "./storage";
 import { reports, reportVotes, type Report } from "../shared/schema";
 import { eq, and } from "drizzle-orm";
-import { analyzeIssueWithAI, validateImageWithAI as validateImageWithProviderAI } from "./ai";
+import { analyzeIssueWithAI, getAIStatus, validateImageWithAI as validateImageWithProviderAI } from "./ai";
 import { writeOfficialComplaintPdfToStream } from "./pdf/official-complaint";
 
 const UPLOADS_DIR = path.resolve(process.cwd(), "uploads", "public");
@@ -294,6 +294,10 @@ function inferDepartmentFromCategory(category: string): string {
   return map[category] || "Municipal General Department";
 }
 
+function departmentTag(dept: string): string {
+  return `department:${dept.toLowerCase().replace(/[^a-z0-9]+/g, "_").replace(/^_+|_+$/g, "")}`;
+}
+
 function inferWardNumber(wardNumber: unknown, address: unknown): string | undefined {
   if (typeof wardNumber === "string" && wardNumber.trim()) return sanitizeString(wardNumber, 50);
   if (typeof address !== "string") return undefined;
@@ -309,6 +313,13 @@ function inferWardNumber(wardNumber: unknown, address: unknown): string | undefi
 export async function registerRoutes(app: Express): Promise<Server> {
   // Apply general rate limiting to all API routes
   app.use("/api", generalLimiter);
+
+  // ─── AI Status ─────────────────────────────────────────────────────────────
+
+  app.get("/api/ai/status", (_req: Request, res: Response) => {
+    // Never return secrets; only report which provider is selected and whether it appears configured.
+    res.json(getAIStatus());
+  });
 
   // ─── Admin Auth Endpoint ────────────────────────────────────────────────────
 
@@ -655,7 +666,23 @@ export async function registerRoutes(app: Express): Promise<Server> {
       // Run AI analysis in the background (non-blocking)
       analyzeIssueWithAI({ title, description, category }).then(async (aiResult) => {
         if (aiResult && report.id) {
-          const routedTag = `department:${routedDepartment.toLowerCase().replace(/\s+/g, "_")}`;
+          const aiDept = aiResult.department?.trim();
+          const finalDept = aiDept || routedDepartment;
+          const routedTag = departmentTag(finalDept);
+
+          // If AI suggests a different department than the category mapping, record it transparently.
+          if (aiDept && aiDept !== routedDepartment) {
+            await storage.createStatusUpdate({
+              id: randomUUID(),
+              reportId: report.id,
+              oldStatus: report.status,
+              newStatus: report.status,
+              note: `Auto-routed to ${aiDept} based on report details.`,
+              authorName: "System",
+              isAdminUpdate: false,
+            });
+          }
+
           await storage.updateReportAI(
             report.id,
             aiResult.aiSummary,
