@@ -1,5 +1,5 @@
 import React from 'react';
-import { View, Text, StyleSheet, ScrollView, Platform } from 'react-native';
+import { View, Text, StyleSheet, ScrollView } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Stack } from 'expo-router';
 import colors from '@/constants/colors';
@@ -19,7 +19,7 @@ export default function TermsScreen() {
         
         <Text style={styles.sectionTitle}>1. Acceptance of Terms</Text>
         <Text style={styles.paragraph}>
-          By accessing and using the CivicSankalp application ("App"), you agree to be bound by these Terms of Service. If you do not agree to these terms, please do not use the App.
+          By accessing and using the CivicSankalp application (&quot;App&quot;), you agree to be bound by these Terms of Service. If you do not agree to these terms, please do not use the App.
         </Text>
 
         <Text style={styles.sectionTitle}>2. Purpose of the App</Text>
@@ -43,7 +43,7 @@ export default function TermsScreen() {
 
         <Text style={styles.sectionTitle}>5. Disclaimer of Warranties</Text>
         <Text style={styles.paragraph}>
-          The App is provided "as is" and "as available". We do not guarantee that issues reported will be resolved by the municipal authorities within a specific timeframe, or at all. The App simply acts as an intermediary communication platform.
+          The App is provided &quot;as is&quot; and &quot;as available&quot;. We do not guarantee that issues reported will be resolved by the municipal authorities within a specific timeframe, or at all. The App simply acts as an intermediary communication platform.
         </Text>
       </ScrollView>
     </View>

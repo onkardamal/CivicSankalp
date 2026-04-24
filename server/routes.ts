@@ -140,6 +140,8 @@ function sanitizeReportForViewer(report: Report, viewerId: string | undefined): 
     const { upvotedBy: _ub, ...rest } = report;
     return {
       ...rest,
+      // Keep the field present for type safety, but do not leak voter ids for anonymous reports.
+      upvotedBy: [],
       reporterId: "",
       reporterName: "Anonymous Citizen",
       viewerHasUpvoted,

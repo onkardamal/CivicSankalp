@@ -98,7 +98,7 @@ const infoStyles = StyleSheet.create({
 export default function ReportDetailScreen() {
   const { id } = useLocalSearchParams<{ id: string }>();
   const insets = useSafeAreaInsets();
-  const { user, userId } = useAuth();
+  const { userId } = useAuth();
   const qc = useQueryClient();
 
   const { data: report, isLoading: reportLoading, isError: reportError } = useQuery({

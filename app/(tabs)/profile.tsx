@@ -126,7 +126,7 @@ export default function ProfileScreen() {
                   onPress: async () => {
                     try {
                       await deleteUserAccount();
-                    } catch (e) {
+                    } catch {
                       Alert.alert('Error', 'Failed to delete account. Please try again.');
                     }
                   },

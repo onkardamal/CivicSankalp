@@ -3,7 +3,7 @@ import { View, Text, StyleSheet } from 'react-native';
 import { MaterialCommunityIcons } from '@expo/vector-icons';
 import colors from '@/constants/colors';
 import { StatusUpdate } from '@/lib/types';
-import { STATUS_LABELS, IssueStatus } from '@/constants/categories';
+import { STATUS_LABELS } from '@/constants/categories';
 
 function formatDate(dateStr: string): string {
   const d = new Date(dateStr);

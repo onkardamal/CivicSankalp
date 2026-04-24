@@ -133,7 +133,7 @@ export default function OnboardingScreen() {
                 {consented && <MaterialCommunityIcons name="check" size={14} color="#fff" />}
               </View>
               <Text style={styles.consentText}>
-                I agree to CivicSankalp's{' '}
+                I agree to CivicSankalp&apos;s{' '}
                 <Text style={styles.consentLink} onPress={() => router.push('/terms' as any)}>Terms</Text>
                 {' '}and{' '}
                 <Text style={styles.consentLink} onPress={() => router.push('/privacy' as any)}>Privacy Policy</Text>

@@ -19,7 +19,7 @@ import CategoryPicker from '@/components/CategoryPicker';
 export default function ReportScreen() {
   const insets = useSafeAreaInsets();
   const queryClient = useQueryClient();
-  const { user, userId, refreshUser } = useAuth();
+  const { userId, refreshUser } = useAuth();
   const webTopInset = Platform.OS === 'web' ? 67 : 0;
 
   const [title, setTitle] = useState('');
@@ -176,7 +176,7 @@ export default function ReportScreen() {
           setWardNumber('');
         }
       }
-    } catch (e) {
+    } catch {
       setLocation({ latitude: 12.9716, longitude: 77.5946 });
       setAddress('Bengaluru, Karnataka, India (default)');
       setLocationNotice('Could not fetch precise location. Using default Bengaluru location for now.');

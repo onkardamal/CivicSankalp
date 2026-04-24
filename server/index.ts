@@ -24,15 +24,6 @@ function setupCors(app: express.Application) {
 
     const allowed = new Set<string>();
 
-    if (process.env.REPLIT_DEV_DOMAIN) {
-      allowed.add(`https://${process.env.REPLIT_DEV_DOMAIN}`);
-    }
-    if (process.env.REPLIT_DOMAINS) {
-      process.env.REPLIT_DOMAINS.split(",").forEach((d) => {
-        const t = d.trim();
-        if (t) allowed.add(`https://${t}`);
-      });
-    }
     if (process.env.EXPO_PUBLIC_DOMAIN) {
       const d = process.env.EXPO_PUBLIC_DOMAIN.trim();
       allowed.add(/^https?:\/\//i.test(d) ? d : `https://${d}`);

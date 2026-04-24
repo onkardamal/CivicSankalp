@@ -60,14 +60,7 @@ export default function ReportCard({ report, onPress }: { report: Report; onPres
   useEffect(() => {
     setLocalUpvoted(isUpvotedByViewer(report, userId));
     setLocalUpvoteCount(report.upvoteCount ?? 0);
-  }, [
-    report.id,
-    report.updatedAt,
-    report.upvoteCount,
-    report.viewerHasUpvoted,
-    userId,
-    (report.upvotedBy ?? []).join(','),
-  ]);
+  }, [report, userId]);
 
   const voteMutation = useMutation({
     // Single toggle endpoint (updates upvoted_by); avoids mismatch with /vote + report_votes
