@@ -414,16 +414,26 @@ export default function HomeScreen() {
     <View style={styles.container}>
       {viewMode === 'map' ? (
         <View style={styles.mapContainer}>
-          {renderHeader()}
           <View style={styles.mapWrapper}>
             <MapView
               style={StyleSheet.absoluteFillObject}
               initialRegion={{
-                latitude: reports[0]?.latitude || 28.6139,
-                longitude: reports[0]?.longitude || 77.2090,
+                latitude: reports[0]?.latitude || 16.7321807,
+                longitude: reports[0]?.longitude || 74.2405188,
                 latitudeDelta: 0.1,
                 longitudeDelta: 0.1,
               }}
+              bounds={
+                filteredReports.length > 1
+                  ? ([
+                      Math.min(...filteredReports.map(r => r.longitude)),
+                      Math.min(...filteredReports.map(r => r.latitude)),
+                      Math.max(...filteredReports.map(r => r.longitude)),
+                      Math.max(...filteredReports.map(r => r.latitude)),
+                    ] as [number, number, number, number])
+                  : undefined
+              }
+              showsUserLocation
             >
               {filteredReports.map(report => (
                 <Marker
@@ -437,6 +447,34 @@ export default function HomeScreen() {
                 />
               ))}
             </MapView>
+
+            {/* Floating controls */}
+            <View style={[mapOverlayStyles.topBar, { paddingTop: (insets.top || webTopInset) + 10 }]}>
+              <View style={mapOverlayStyles.leftInfo}>
+                <Text style={mapOverlayStyles.title}>Map view</Text>
+                <Text style={mapOverlayStyles.subtitle}>{filteredReports.length} found</Text>
+              </View>
+              <View style={mapOverlayStyles.toggleWrap}>
+                <Pressable
+                  style={[mapOverlayStyles.toggleBtn, mapOverlayStyles.toggleBtnActive]}
+                  onPress={() => setViewMode('map')}
+                  accessibilityRole="button"
+                  accessibilityLabel="Map view"
+                  accessibilityState={{ selected: true }}
+                >
+                  <Ionicons name="map" size={18} color="#fff" />
+                </Pressable>
+                <Pressable
+                  style={mapOverlayStyles.toggleBtn}
+                  onPress={() => setViewMode('list')}
+                  accessibilityRole="button"
+                  accessibilityLabel="List view"
+                  accessibilityState={{ selected: false }}
+                >
+                  <Ionicons name="list" size={18} color={colors.textSecondary} />
+                </Pressable>
+              </View>
+            </View>
           </View>
         </View>
       ) : (
@@ -492,7 +530,48 @@ const styles = StyleSheet.create({
   container: { flex: 1, backgroundColor: colors.background },
   list: { flexGrow: 1 },
   mapContainer: { flex: 1 },
-  mapWrapper: { flex: 1, overflow: 'hidden', borderTopLeftRadius: 24, borderTopRightRadius: 24 },
+  mapWrapper: { flex: 1, overflow: 'hidden' },
+});
+
+const mapOverlayStyles = StyleSheet.create({
+  topBar: {
+    position: 'absolute',
+    left: 12,
+    right: 12,
+    top: 0,
+    flexDirection: 'row',
+    alignItems: 'flex-start',
+    justifyContent: 'space-between',
+    gap: 10,
+    pointerEvents: 'box-none',
+  },
+  leftInfo: {
+    paddingHorizontal: 12,
+    paddingVertical: 10,
+    borderRadius: 14,
+    backgroundColor: 'rgba(255,255,255,0.92)',
+    borderWidth: 1,
+    borderColor: colors.borderLight,
+    maxWidth: '60%',
+  },
+  title: { fontSize: 14, fontFamily: 'Inter_600SemiBold', color: colors.text },
+  subtitle: { fontSize: 12, fontFamily: 'Inter_400Regular', color: colors.textSecondary, marginTop: 2 },
+  toggleWrap: {
+    flexDirection: 'row',
+    backgroundColor: 'rgba(255,255,255,0.92)',
+    borderRadius: 12,
+    padding: 2,
+    borderWidth: 1,
+    borderColor: colors.borderLight,
+  },
+  toggleBtn: {
+    width: 44,
+    height: 40,
+    borderRadius: 10,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  toggleBtnActive: { backgroundColor: colors.primary },
 });
 
 const headerStyles = StyleSheet.create({

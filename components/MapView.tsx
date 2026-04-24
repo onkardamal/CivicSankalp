@@ -7,6 +7,7 @@ import {
   NativeUserLocation,
   useCurrentPosition,
 } from "@maplibre/maplibre-react-native";
+import type { StyleSpecification } from "@maplibre/maplibre-gl-style-spec";
 
 type LatLng = { latitude: number; longitude: number };
 
@@ -20,6 +21,8 @@ type MapViewProps = {
   initialRegion?: Region;
   showsUserLocation?: boolean;
   followsUserLocation?: boolean;
+  /** Fit camera to these bounds: [west, south, east, north] */
+  bounds?: [number, number, number, number];
   children?: React.ReactNode;
 };
 
@@ -34,11 +37,16 @@ type MarkerProps = {
 
 // Keep API compatible with `react-native-maps` usage in the app.
 export function Marker(props: MarkerProps) {
-  const { coordinate, title, description, onPress } = props;
+  const { coordinate, title, pinColor, onPress } = props;
   const id = useMemo(
     () => `${coordinate.latitude},${coordinate.longitude},${title ?? ""}`,
     [coordinate.latitude, coordinate.longitude, title],
   );
+
+  const color =
+    typeof pinColor === "string" && pinColor.trim()
+      ? pinColor.trim()
+      : "#e11d48";
 
   return (
     <MapLibreMarker
@@ -49,12 +57,17 @@ export function Marker(props: MarkerProps) {
       <View
         accessibilityLabel={title || "Map marker"}
         style={{
-          width: 14,
-          height: 14,
-          borderRadius: 7,
-          backgroundColor: "#e11d48",
-          borderWidth: 2,
+          width: 18,
+          height: 18,
+          borderRadius: 9,
+          backgroundColor: color,
+          borderWidth: 3,
           borderColor: "#fff",
+          shadowColor: "#000",
+          shadowOpacity: 0.25,
+          shadowRadius: 6,
+          shadowOffset: { width: 0, height: 2 },
+          elevation: 4,
         }}
       />
     </MapLibreMarker>
@@ -77,11 +90,37 @@ function zoomFromLatitudeDelta(latDelta: number | undefined): number {
   return clamp(z, 2, 18);
 }
 
+const OSM_RASTER_STYLE: StyleSpecification = {
+  version: 8,
+  name: "OSM Raster",
+  sources: {
+    osm: {
+      type: "raster",
+      tiles: ["https://tile.openstreetmap.org/{z}/{x}/{y}.png"],
+      tileSize: 256,
+      attribution: "© OpenStreetMap contributors",
+    },
+  },
+  layers: [
+    {
+      id: "background",
+      type: "background",
+      paint: { "background-color": "#e5e7eb" },
+    },
+    {
+      id: "osm",
+      type: "raster",
+      source: "osm",
+    },
+  ],
+};
+
 export default function MapView({
   style,
   initialRegion,
   showsUserLocation,
   followsUserLocation,
+  bounds,
   children,
 }: MapViewProps) {
   const pos = useCurrentPosition({ enabled: !!showsUserLocation });
@@ -97,12 +136,26 @@ export default function MapView({
   const cameraCenter = followsUserLocation && userCenter ? userCenter : center;
   const zoom = zoomFromLatitudeDelta(initialRegion?.latitudeDelta);
 
+  const cameraBounds =
+    Array.isArray(bounds) &&
+    bounds.length === 4 &&
+    bounds.every((n) => typeof n === "number" && Number.isFinite(n))
+      ? (bounds as [number, number, number, number])
+      : null;
+
   return (
     <Map
       style={style as any}
-      mapStyle="https://demotiles.maplibre.org/style.json"
+      mapStyle={OSM_RASTER_STYLE}
     >
-      <Camera center={cameraCenter} zoom={zoom} />
+      <Camera
+        {...(cameraBounds
+          ? {
+              bounds: cameraBounds,
+              padding: { top: 80, right: 40, bottom: 120, left: 40 },
+            }
+          : { center: cameraCenter, zoom })}
+      />
       {showsUserLocation ? <NativeUserLocation /> : null}
       {children}
     </Map>

@@ -26,7 +26,7 @@ import StatusTimeline from '@/components/StatusTimeline';
 import { Image } from 'expo-image';
 import { useAuth } from '@/lib/auth-context';
 import { WithdrawButton } from '@/app/(tabs)/my-reports';
-import * as FileSystem from 'expo-file-system';
+import * as FileSystem from 'expo-file-system/legacy';
 
 function resolveImageUri(uri: string): string | null {
   if (!uri) return null;
@@ -255,10 +255,7 @@ export default function ReportDetailScreen() {
 
       const { url } = await downloadOfficialComplaintPdf({ reportId: report.id, viewerId: userId });
       const filename = `civicsankalp-complaint-${report.id}.pdf`;
-      const baseDir =
-        (FileSystem as any).cacheDirectory ??
-        (FileSystem as any).documentDirectory ??
-        '';
+      const baseDir = FileSystem.cacheDirectory ?? FileSystem.documentDirectory ?? '';
       const targetUri = `${baseDir}${filename}`;
       const result = await FileSystem.downloadAsync(url, targetUri);
       await Share.share({

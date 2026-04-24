@@ -38,6 +38,14 @@ export default function ReportScreen() {
   const [titleTouched, setTitleTouched] = useState(false);
   const [descTouched, setDescTouched] = useState(false);
 
+  // Default fallback (hardcoded for now): DYPSEM, Kasaba Bawada, Kolhapur
+  const DEFAULT_LOCATION = {
+    latitude: 16.7321807,
+    longitude: 74.2405188,
+  };
+  const DEFAULT_ADDRESS =
+    'D Y Patil School of Engineering and Management (DYPSEM), Kasaba Bawada, Kolhapur, Maharashtra, India (default)';
+
   async function uriToBase64(uri: string): Promise<{ base64: string; mimeType: string }> {
     if (Platform.OS === 'web') {
       const response = await fetch(uri);
@@ -130,8 +138,8 @@ export default function ReportScreen() {
     setLocationNotice('');
     try {
       if (Platform.OS === 'web') {
-        setLocation({ latitude: 12.9716, longitude: 77.5946 });
-        setAddress('Bengaluru, Karnataka, India');
+        setLocation(DEFAULT_LOCATION);
+        setAddress(DEFAULT_ADDRESS);
         setWardNumber('');
         if (typeof navigator !== 'undefined' && navigator.geolocation) {
           navigator.geolocation.getCurrentPosition(
@@ -146,14 +154,31 @@ export default function ReportScreen() {
       } else {
         const { status } = await Location.requestForegroundPermissionsAsync();
         if (status !== 'granted') {
-          setLocation({ latitude: 12.9716, longitude: 77.5946 });
-          setAddress('Bengaluru, Karnataka, India (default)');
-          setLocationNotice('Location permission denied. Using default Bengaluru location. You can retry after enabling permission.');
+          setLocation(DEFAULT_LOCATION);
+          setAddress(DEFAULT_ADDRESS);
+          setLocationNotice('Location permission denied. Using default location. You can retry after enabling permission.');
           setLoadingLocation(false);
           return;
         }
 
-        const loc = await Location.getCurrentPositionAsync({ accuracy: Location.Accuracy.Balanced });
+        // Prefer higher accuracy for precise issue location.
+        // On emulators this still depends on the emulator "Location" panel.
+        // On real devices this may take a few seconds to converge.
+        let loc = await Location.getCurrentPositionAsync({
+          accuracy: Location.Accuracy.Highest,
+        });
+
+        // If accuracy is poor, fall back to last known position (often better indoors).
+        const acc = typeof loc.coords.accuracy === 'number' ? loc.coords.accuracy : Infinity;
+        if (!Number.isFinite(acc) || acc > 80) {
+          const last = await Location.getLastKnownPositionAsync({});
+          if (last?.coords?.latitude && last?.coords?.longitude) {
+            loc = last as any;
+            setLocationNotice('Using last known location (GPS signal is weak).');
+          } else {
+            setLocationNotice('GPS accuracy is low. Move closer to a window / open area for better precision.');
+          }
+        }
         setLocation({ latitude: loc.coords.latitude, longitude: loc.coords.longitude });
 
         try {
@@ -177,9 +202,9 @@ export default function ReportScreen() {
         }
       }
     } catch {
-      setLocation({ latitude: 12.9716, longitude: 77.5946 });
-      setAddress('Bengaluru, Karnataka, India (default)');
-      setLocationNotice('Could not fetch precise location. Using default Bengaluru location for now.');
+      setLocation(DEFAULT_LOCATION);
+      setAddress(DEFAULT_ADDRESS);
+      setLocationNotice('Could not fetch precise location. Using default location for now.');
     } finally {
       setLoadingLocation(false);
     }
