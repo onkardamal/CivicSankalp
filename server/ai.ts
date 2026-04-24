@@ -15,6 +15,15 @@ export type AIAnalysis = {
 };
 
 export type ImageValidation = { valid: boolean; reason: string };
+export type ImageTriage = {
+  isValid: boolean;
+  reason: string;
+  title?: string;
+  description?: string;
+  category?: "road" | "waste" | "water" | "electricity" | "drainage" | "public_safety" | "other";
+  priority_score?: number; // 1..10
+  aiUnavailable?: boolean;
+};
 
 type Provider = "mock" | "gemini" | "openai" | "azure_openai";
 
@@ -44,7 +53,9 @@ export function getAIStatus(): {
     if (!process.env.OPENAI_API_KEY?.trim()) missing.push("OPENAI_API_KEY");
   } else if (provider === "azure_openai") {
     if (!process.env.AZURE_OPENAI_API_KEY?.trim()) missing.push("AZURE_OPENAI_API_KEY");
-    if (!process.env.AZURE_RESOURCE_NAME?.trim()) missing.push("AZURE_RESOURCE_NAME");
+    if (!process.env.AZURE_OPENAI_ENDPOINT?.trim() && !process.env.AZURE_RESOURCE_NAME?.trim()) {
+      missing.push("AZURE_OPENAI_ENDPOINT");
+    }
     if (
       !process.env.AZURE_OPENAI_DEPLOYMENT?.trim() &&
       !process.env.AZURE_OPENAI_DEPLOYMENT_TEXT?.trim() &&
@@ -61,6 +72,18 @@ function clampPriority(n: unknown): number {
   const v = typeof n === "number" ? n : Number(n);
   if (!Number.isFinite(v)) return 5;
   return Math.min(10, Math.max(1, Math.round(v)));
+}
+
+function clamp1to10(n: unknown, fallback = 5): number {
+  const v = typeof n === "number" ? n : Number(n);
+  if (!Number.isFinite(v)) return fallback;
+  return Math.min(10, Math.max(1, Math.round(v)));
+}
+
+function pickJsonObject(text: string): string {
+  const s = text.indexOf("{");
+  const e = text.lastIndexOf("}");
+  return s >= 0 && e > s ? text.slice(s, e + 1) : text;
 }
 
 function mockAnalyze(category: string): AIAnalysis {
@@ -85,12 +108,21 @@ function geminiClient(): GoogleGenerativeAI | null {
 
 function azureOpenAIClient(): OpenAI | null {
   const apiKey = process.env.AZURE_OPENAI_API_KEY?.trim();
+  const endpoint = process.env.AZURE_OPENAI_ENDPOINT?.trim();
   const resourceName = process.env.AZURE_RESOURCE_NAME?.trim();
-  if (!apiKey || !resourceName) return null;
 
+  // Prefer explicit endpoint (as provided by Azure portal). Fall back to resource name.
+  const base =
+    endpoint ||
+    (resourceName ? `https://${resourceName}.openai.azure.com` : "");
+
+  if (!apiKey || !base) return null;
+
+  // Azure v1 API does not require api-version query param.
+  // If your resource is configured for a legacy API surface, use Azure's REST URL directly instead.
   return new OpenAI({
     apiKey,
-    baseURL: `https://${resourceName}.openai.azure.com/openai/v1/`,
+    baseURL: `${base.replace(/\/+$/, "")}/openai/v1/`,
     defaultHeaders: { "api-key": apiKey },
   });
 }
@@ -106,8 +138,9 @@ async function openAIChatWithRetry(params: {
   model: string;
   messages: OpenAI.Chat.Completions.ChatCompletionMessageParam[];
   maxTokens: number;
+  responseFormat?: any;
 }): Promise<string> {
-  const { client, model, messages, maxTokens } = params;
+  const { client, model, messages, maxTokens, responseFormat } = params;
   return await pRetry(
     async () => {
       try {
@@ -116,6 +149,7 @@ async function openAIChatWithRetry(params: {
           messages,
           max_tokens: maxTokens,
           temperature: 0.2,
+          ...(responseFormat ? { response_format: responseFormat } : {}),
         });
         return (resp.choices?.[0]?.message?.content ?? "").trim();
       } catch (e) {
@@ -138,8 +172,9 @@ async function azureChatWithRetry(params: {
   deployment: string;
   messages: OpenAI.Chat.Completions.ChatCompletionMessageParam[];
   maxTokens: number;
+  responseFormat?: any;
 }): Promise<string> {
-  const { client, deployment, messages, maxTokens } = params;
+  const { client, deployment, messages, maxTokens, responseFormat } = params;
 
   return await pRetry(
     async () => {
@@ -149,6 +184,7 @@ async function azureChatWithRetry(params: {
           messages,
           max_tokens: maxTokens,
           temperature: 0.2,
+          ...(responseFormat ? { response_format: responseFormat } : {}),
         });
         return (resp.choices?.[0]?.message?.content ?? "").trim();
       } catch (e) {
@@ -433,13 +469,27 @@ export async function analyzeIssueWithAI(params: {
 export async function validateImageWithAI(params: {
   imageBase64: string;
   mimeType?: string;
+  /**
+   * If true, validation failures/unavailability should reject (fail-closed).
+   * If false/omitted, validation is best-effort (fail-open).
+   */
+  strict?: boolean;
 }): Promise<ImageValidation> {
   const provider = getAIProvider();
-  if (provider === "mock") return mockValidate();
+  const strict = params.strict === true;
+  if (provider === "mock") {
+    return strict
+      ? { valid: false, reason: "AI validation not configured. Please try again later." }
+      : mockValidate();
+  }
 
   if (provider === "openai") {
     const client = openAIClient();
-    if (!client) return mockValidate();
+    if (!client) {
+      return strict
+        ? { valid: false, reason: "AI validation is unavailable. Please try again." }
+        : mockValidate();
+    }
 
     const model = process.env.OPENAI_VISION_MODEL?.trim() || process.env.OPENAI_MODEL?.trim() || "gpt-4o-mini";
     const prompt =
@@ -487,13 +537,19 @@ export async function validateImageWithAI(params: {
         const msg = e?.message ?? String(e);
         console.warn("[CivicSankalp][AI] OpenAI image validation failed; falling back to mock:", msg);
       }
-      return mockValidate();
+      return strict
+        ? { valid: false, reason: "AI validation failed. Please retry in a moment." }
+        : mockValidate();
     }
   }
 
   if (provider === "azure_openai") {
     const client = azureOpenAIClient();
-    if (!client) return mockValidate();
+    if (!client) {
+      return strict
+        ? { valid: false, reason: "AI validation is unavailable. Please try again." }
+        : mockValidate();
+    }
 
     const deployment =
       process.env.AZURE_OPENAI_DEPLOYMENT?.trim() ||
@@ -504,6 +560,7 @@ export async function validateImageWithAI(params: {
       "You are validating whether an image shows a REAL civic/infrastructure issue in India.\n" +
       "Approve if it likely shows potholes, garbage, broken streetlights, drainage leaks, unsafe conditions, etc.\n" +
       "Reject if it's selfies, food, memes, unrelated screenshots, or blank.\n" +
+      "Reject if it appears AI-generated, heavily edited, stock imagery, a screenshot from social media, or unrelated.\n" +
       "Return STRICT JSON: {\"valid\": boolean, \"reason\": string (<=120 chars)}. No extra text.";
 
     const raw = params.imageBase64.replace(/^data:[^;]+;base64,/i, "").trim();
@@ -545,12 +602,18 @@ export async function validateImageWithAI(params: {
         const msg = e?.message ?? String(e);
         console.warn("[CivicSankalp][AI] Azure OpenAI image validation failed; falling back to mock:", msg);
       }
-      return mockValidate();
+      return strict
+        ? { valid: false, reason: "AI validation failed. Please retry in a moment." }
+        : mockValidate();
     }
   }
 
   const client = geminiClient();
-  if (!client) return mockValidate();
+  if (!client) {
+    return strict
+      ? { valid: false, reason: "AI validation is unavailable. Please try again." }
+      : mockValidate();
+  }
 
   // Vision is optional; keep conservative: if anything fails, allow upload rather than block.
   try {
@@ -561,6 +624,7 @@ export async function validateImageWithAI(params: {
       "You are validating whether an image shows a REAL civic/infrastructure issue in India.\n" +
       "Approve if it likely shows potholes, garbage, broken streetlights, drainage leaks, unsafe conditions, etc.\n" +
       "Reject if it's selfies, food, memes, unrelated screenshots, or blank.\n" +
+      "Reject if it appears AI-generated, heavily edited, stock imagery, a screenshot from social media, or unrelated.\n" +
       "Return STRICT JSON: {\"valid\": boolean, \"reason\": string (<=120 chars)}. No extra text.";
 
     const raw = params.imageBase64.replace(/^data:[^;]+;base64,/i, "").trim();
@@ -601,7 +665,219 @@ export async function validateImageWithAI(params: {
       const msg = e?.message ?? String(e);
       console.warn("[CivicSankalp][AI] Gemini image validation failed; falling back to mock:", msg);
     }
-    return mockValidate();
+    return strict
+      ? { valid: false, reason: "AI validation failed. Please retry in a moment." }
+      : mockValidate();
+  }
+}
+
+export async function triageImageWithAI(params: {
+  imageBase64: string;
+  mimeType?: string;
+  /**
+   * If true, triage failures/unavailability should reject (fail-closed).
+   * If false/omitted, triage is best-effort (fail-open).
+   */
+  strict?: boolean;
+}): Promise<ImageTriage> {
+  const provider = getAIProvider();
+  const strict = params.strict === true;
+
+  const raw = params.imageBase64.replace(/^data:[^;]+;base64,/i, "").trim();
+  const mime = (params.mimeType || "image/jpeg").trim() || "image/jpeg";
+  const dataUrl = `data:${mime};base64,${raw}`;
+
+  const failOpen: ImageTriage = {
+    isValid: true,
+    reason: "AI triage unavailable; allowing upload.",
+    aiUnavailable: true,
+    title: "Civic issue report",
+    description: "Issue reported via photo. Please add details if needed.",
+    category: "other",
+    priority_score: 5,
+  };
+
+  if (provider === "mock") {
+    return strict
+      ? { isValid: false, reason: "AI triage not configured. Please try again later." }
+      : failOpen;
+  }
+
+  const system =
+    "You are an expert municipal infrastructure AI. Analyze the uploaded image.\n" +
+    "First, determine if it is a valid civic issue (pothole, garbage, broken street light, drainage leak, unsafe condition, etc.).\n" +
+    "If it is NOT a valid civic issue (e.g., a selfie, a laptop, a pet, food, meme, random object, blank), set isValid=false.\n" +
+    "If it IS valid, set isValid=true and generate:\n" +
+    "- title: concise (<= 70 chars)\n" +
+    "- description: detailed (<= 350 chars)\n" +
+    "- category: one of [road, waste, water, electricity, drainage, public_safety, other]\n" +
+    "- priority_score: 1-10\n" +
+    "Reject if it appears AI-generated, heavily edited, stock imagery, or a screenshot.\n" +
+    "Return STRICT JSON only with keys: isValid, reason, title, description, category, priority_score.";
+
+  const responseFormat = { type: "json_object" };
+
+  try {
+    if (provider === "azure_openai") {
+      const client = azureOpenAIClient();
+      if (!client) return strict ? { isValid: false, reason: "AI triage is unavailable. Please try again." } : failOpen;
+
+      const deployment =
+        process.env.AZURE_OPENAI_DEPLOYMENT?.trim() ||
+        process.env.AZURE_OPENAI_DEPLOYMENT_VISION?.trim() ||
+        "gpt-4o-deployment";
+
+      let text = "";
+      try {
+        text = await azureChatWithRetry({
+          client,
+          deployment,
+          messages: [
+            { role: "system", content: system },
+            {
+              role: "user",
+              content: [
+                { type: "text", text: "Analyze this image and produce the JSON response." },
+                { type: "image_url", image_url: { url: dataUrl } },
+              ] as any,
+            },
+          ],
+          maxTokens: 500,
+          responseFormat,
+        });
+      } catch {
+        // Some Azure setups may not support response_format; retry without it.
+        text = await azureChatWithRetry({
+          client,
+          deployment,
+          messages: [
+            { role: "system", content: system },
+            {
+              role: "user",
+              content: [
+                { type: "text", text: "Analyze this image and produce the JSON response." },
+                { type: "image_url", image_url: { url: dataUrl } },
+              ] as any,
+            },
+          ],
+          maxTokens: 500,
+        });
+      }
+
+      const parsed = JSON.parse(pickJsonObject(text)) as Partial<ImageTriage>;
+      const isValid = parsed.isValid === true;
+      const reason =
+        typeof parsed.reason === "string" && parsed.reason.trim()
+          ? parsed.reason.trim().slice(0, 120)
+          : isValid
+            ? "Valid civic issue."
+            : "Invalid or unrelated image.";
+
+      if (!isValid) return { isValid: false, reason };
+
+      const allowed = ["road", "waste", "water", "electricity", "drainage", "public_safety", "other"] as const;
+      const category =
+        typeof parsed.category === "string" && (allowed as readonly string[]).includes(parsed.category)
+          ? (parsed.category as ImageTriage["category"])
+          : "other";
+
+      return {
+        isValid: true,
+        reason,
+        title: typeof parsed.title === "string" ? parsed.title.trim().slice(0, 70) : "Civic Issue Report",
+        description:
+          typeof parsed.description === "string" ? parsed.description.trim().slice(0, 350) : "Issue reported via photo.",
+        category,
+        priority_score: clamp1to10(parsed.priority_score, 5),
+      };
+    }
+
+    if (provider === "openai") {
+      const client = openAIClient();
+      if (!client) return strict ? { isValid: false, reason: "AI triage is unavailable. Please try again." } : failOpen;
+      const model = process.env.OPENAI_VISION_MODEL?.trim() || process.env.OPENAI_MODEL?.trim() || "gpt-4o-mini";
+
+      let text = "";
+      try {
+        text = await openAIChatWithRetry({
+          client,
+          model,
+          messages: [
+            { role: "system", content: system },
+            {
+              role: "user",
+              content: [
+                { type: "text", text: "Analyze this image and produce the JSON response." },
+                { type: "image_url", image_url: { url: dataUrl } },
+              ] as any,
+            },
+          ],
+          maxTokens: 500,
+          responseFormat,
+        });
+      } catch {
+        text = await openAIChatWithRetry({
+          client,
+          model,
+          messages: [
+            { role: "system", content: system },
+            {
+              role: "user",
+              content: [
+                { type: "text", text: "Analyze this image and produce the JSON response." },
+                { type: "image_url", image_url: { url: dataUrl } },
+              ] as any,
+            },
+          ],
+          maxTokens: 500,
+        });
+      }
+
+      const parsed = JSON.parse(pickJsonObject(text)) as Partial<ImageTriage>;
+      const isValid = parsed.isValid === true;
+      const reason =
+        typeof parsed.reason === "string" && parsed.reason.trim()
+          ? parsed.reason.trim().slice(0, 120)
+          : isValid
+            ? "Valid civic issue."
+            : "Invalid or unrelated image.";
+
+      if (!isValid) return { isValid: false, reason };
+
+      const allowed = ["road", "waste", "water", "electricity", "drainage", "public_safety", "other"] as const;
+      const category =
+        typeof parsed.category === "string" && (allowed as readonly string[]).includes(parsed.category)
+          ? (parsed.category as ImageTriage["category"])
+          : "other";
+
+      return {
+        isValid: true,
+        reason,
+        title: typeof parsed.title === "string" ? parsed.title.trim().slice(0, 70) : "Civic Issue Report",
+        description:
+          typeof parsed.description === "string" ? parsed.description.trim().slice(0, 350) : "Issue reported via photo.",
+        category,
+        priority_score: clamp1to10(parsed.priority_score, 5),
+      };
+    }
+
+    // gemini: keep best-effort only (no structured triage yet); reuse validation.
+    const v = await validateImageWithAI({ imageBase64: params.imageBase64, mimeType: params.mimeType, strict });
+    if (!v.valid) return { isValid: false, reason: v.reason };
+    return {
+      isValid: true,
+      reason: v.reason,
+      title: "Civic issue report",
+      description: "Issue reported via photo. Please add details if needed.",
+      category: "other",
+      priority_score: 5,
+    };
+  } catch (e: any) {
+    if (process.env.NODE_ENV !== "test") {
+      const msg = e?.message ?? String(e);
+      console.warn("[CivicSankalp][AI] Image triage failed:", msg);
+    }
+    return strict ? { isValid: false, reason: "AI triage failed. Please retry in a moment." } : failOpen;
   }
 }
 

@@ -72,7 +72,7 @@ export interface IStorage {
     isAnonymous?: boolean;
     isEmergency?: boolean;
   }): Promise<Report>;
-  updateReportStatus(id: string, status: string, resolvedAt?: Date): Promise<Report | undefined>;
+  updateReportStatus(id: string, status: string, resolvedAt?: Date | null): Promise<Report | undefined>;
   updateReportAI(id: string, aiSummary: string, aiTags: string[], aiPriorityReason: string, priority: number): Promise<void>;
   deleteReport(id: string): Promise<void>;
 
@@ -196,10 +196,14 @@ export class DrizzleStorage implements IStorage {
     return report;
   }
 
-  async updateReportStatus(id: string, status: string, resolvedAt?: Date): Promise<Report | undefined> {
+  async updateReportStatus(id: string, status: string, resolvedAt?: Date | null): Promise<Report | undefined> {
     const [updated] = await db
       .update(reports)
-      .set({ status, updatedAt: new Date(), ...(resolvedAt ? { resolvedAt } : {}) })
+      .set({
+        status,
+        updatedAt: new Date(),
+        ...(resolvedAt === undefined ? {} : { resolvedAt }),
+      })
       .where(eq(reports.id, id))
       .returning();
     return updated;

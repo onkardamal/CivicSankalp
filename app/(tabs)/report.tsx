@@ -4,9 +4,11 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { MaterialCommunityIcons, Ionicons } from '@expo/vector-icons';
 import { Image } from 'expo-image';
 import * as ImagePicker from 'expo-image-picker';
+import * as ImageManipulator from 'expo-image-manipulator';
 import * as FileSystem from 'expo-file-system';
 import * as Location from 'expo-location';
 import * as Haptics from 'expo-haptics';
+import { Audio } from 'expo-av';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { router } from 'expo-router';
 import colors, { shadows } from '@/constants/colors';
@@ -33,6 +35,9 @@ export default function ReportScreen() {
   const [locationError, setLocationError] = useState('');
   const [locationNotice, setLocationNotice] = useState('');
   const [validatingImage, setValidatingImage] = useState(false);
+  const [isAnalyzingImage, setIsAnalyzingImage] = useState(false);
+  const [recording, setRecording] = useState<Audio.Recording | null>(null);
+  const [transcribing, setTranscribing] = useState(false);
   const [isEmergency, setIsEmergency] = useState(false);
   const [isAnonymous, setIsAnonymous] = useState(false);
   const [titleTouched, setTitleTouched] = useState(false);
@@ -68,17 +73,29 @@ export default function ReportScreen() {
         reader.readAsDataURL(blob);
       });
     } else {
-      const base64 = await FileSystem.readAsStringAsync(uri, {
+      // Camera photos can be huge; resize/compress before base64 upload to avoid server limits.
+      let uploadUri = uri;
+      try {
+        const manipulated = await ImageManipulator.manipulateAsync(
+          uri,
+          [{ resize: { width: 1280 } }],
+          { compress: 0.55, format: ImageManipulator.SaveFormat.JPEG },
+        );
+        if (manipulated?.uri) uploadUri = manipulated.uri;
+      } catch {
+        // Best-effort compression; fall back to original.
+      }
+      const base64 = await FileSystem.readAsStringAsync(uploadUri, {
         encoding: 'base64',
       });
-      const ext = uri.split('.').pop()?.toLowerCase();
-      const mimeType = ext === 'png' ? 'image/png' : ext === 'gif' ? 'image/gif' : 'image/jpeg';
-      return { base64, mimeType };
+      // After manipulation we always save as JPEG
+      return { base64, mimeType: 'image/jpeg' };
     }
   }
 
   async function validateAndAddImages(uris: string[]) {
     setValidatingImage(true);
+    setIsAnalyzingImage(true);
     const validUris: string[] = [];
     let rejectedCount = 0;
     let rejectedReason = '';
@@ -104,6 +121,16 @@ export default function ReportScreen() {
         }
         if (result.valid) {
           validUris.push(uri);
+
+          // Zero-touch: auto-fill from AI triage, but never overwrite non-empty user input.
+          // (Users often tap into fields before taking the photo, which would otherwise block autofill.)
+          if (!title.trim() && typeof result.title === 'string' && result.title.trim()) setTitle(result.title.trim());
+          if (!description.trim() && typeof result.description === 'string' && result.description.trim()) {
+            setDescription(result.description.trim());
+          }
+          if (!category && typeof result.category === 'string' && result.category.trim()) {
+            setCategory(result.category.trim() as IssueCategory);
+          }
         } else {
           rejectedCount++;
           rejectedReason = result.reason || 'Image does not show a civic issue.';
@@ -114,15 +141,105 @@ export default function ReportScreen() {
     }
 
     setValidatingImage(false);
+    setIsAnalyzingImage(false);
 
     if (validUris.length > 0) {
       setImageUris(prev => [...prev, ...validUris].slice(0, 5));
     }
     if (rejectedCount > 0) {
       Alert.alert(
-        'Image Not Relevant',
-        `${rejectedReason}\n\nPlease upload photos that show the actual civic issue (e.g. pothole, garbage, broken infrastructure).`,
+        'Invalid Image',
+        `${rejectedReason}\n\nPlease upload a real civic issue.`,
       );
+    }
+  }
+
+  async function startRecording() {
+    try {
+      const perm = await Audio.requestPermissionsAsync();
+      if (!perm.granted) {
+        Alert.alert('Microphone permission', 'Please allow microphone access to record your issue description.');
+        return;
+      }
+
+      await Audio.setAudioModeAsync({
+        allowsRecordingIOS: true,
+        playsInSilentModeIOS: true,
+        staysActiveInBackground: false,
+      });
+
+      const rec = new Audio.Recording();
+      // Strict WAV pipeline for Azure Speech SDK.
+      const recordingOptions: Audio.RecordingOptions = {
+        android: {
+          extension: '.wav',
+          outputFormat: Audio.AndroidOutputFormat.DEFAULT,
+          audioEncoder: Audio.AndroidAudioEncoder.DEFAULT,
+          sampleRate: 16000,
+          numberOfChannels: 1,
+          bitRate: 256000,
+        },
+        ios: {
+          extension: '.wav',
+          audioQuality: Audio.IOSAudioQuality.HIGH,
+          outputFormat: Audio.IOSOutputFormat.LINEARPCM,
+          sampleRate: 16000,
+          numberOfChannels: 1,
+          bitRate: 256000,
+          linearPCMBitDepth: 16,
+          linearPCMIsBigEndian: false,
+          linearPCMIsFloat: false,
+        },
+        web: undefined as any,
+      };
+      await rec.prepareToRecordAsync(recordingOptions);
+      await rec.startAsync();
+      setRecording(rec);
+      if (Platform.OS !== 'web') Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
+    } catch (e: any) {
+      Alert.alert('Could not start recording', e?.message ?? 'Please try again.');
+    }
+  }
+
+  async function stopRecordingAndTranscribe() {
+    if (!recording) return;
+    setTranscribing(true);
+    try {
+      await recording.stopAndUnloadAsync();
+      const uri = recording.getURI();
+      setRecording(null);
+      if (!uri) throw new Error('Recording failed (no file URI).');
+
+      const apiUrl = new URL('/api/voice/transcribe', getApiUrl());
+      const fd = new FormData();
+      fd.append('audio', {
+        uri,
+        name: 'voice.wav',
+        type: 'audio/wav',
+      } as any);
+
+      const res = await fetch(apiUrl.toString(), {
+        method: 'POST',
+        body: fd,
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        const hint = typeof data?.error === 'string' ? data.error : '';
+        throw new Error(hint || `Transcription failed (${res.status}).`);
+      }
+
+      const text = typeof data?.text === 'string' ? data.text.trim() : '';
+      if (!text) throw new Error('No transcription text received.');
+
+      setDescription((prev) => (prev?.trim() ? `${prev.trim()}\n${text}` : text));
+      setDescTouched(true);
+    } catch (e: any) {
+      Alert.alert('Voice transcription failed', e?.message ?? 'Please try again.');
+      try {
+        setRecording(null);
+      } catch {}
+    } finally {
+      setTranscribing(false);
     }
   }
 
@@ -135,10 +252,15 @@ export default function ReportScreen() {
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ imageBase64: base64, mimeType }),
       });
-      if (!res.ok) return null;
+      if (!res.ok) {
+        const text = await res.text().catch(() => '');
+        // Surface useful server messages (e.g. payload too large) to the user.
+        throw new Error(text || `Upload failed (${res.status})`);
+      }
       const data = await res.json();
       return data.url || null;
-    } catch {
+    } catch (e) {
+      console.warn('uploadImageToServer failed:', e);
       return null;
     }
   }
@@ -239,6 +361,11 @@ export default function ReportScreen() {
   useEffect(() => {
     captureLocation();
   }, [captureLocation]);
+
+  useEffect(() => {
+    // Request mic permission early so the first tap is smooth.
+    Audio.requestPermissionsAsync().catch(() => {});
+  }, []);
 
   async function takePhoto() {
     const { status } = await ImagePicker.requestCameraPermissionsAsync();
@@ -425,6 +552,35 @@ export default function ReportScreen() {
 
         <View style={styles.section}>
           <Text style={styles.sectionLabel}>Description</Text>
+          <View style={styles.descriptionActions}>
+            <Pressable
+              style={({ pressed }) => [
+                styles.voiceButton,
+                (recording || transcribing) && styles.voiceButtonActive,
+                pressed && { opacity: 0.8 },
+              ]}
+              onPress={() => {
+                if (transcribing) return;
+                if (recording) stopRecordingAndTranscribe();
+                else startRecording();
+              }}
+              accessibilityRole="button"
+              accessibilityLabel={recording ? 'Stop recording' : 'Tap to record voice'}
+            >
+              {transcribing ? (
+                <ActivityIndicator size="small" color="#fff" />
+              ) : (
+                <MaterialCommunityIcons
+                  name={recording ? 'stop-circle-outline' : 'microphone-outline'}
+                  size={18}
+                  color="#fff"
+                />
+              )}
+              <Text style={styles.voiceButtonText}>
+                {transcribing ? 'Transcribing…' : recording ? 'Stop' : '🎤 Tap to Record Voice'}
+              </Text>
+            </Pressable>
+          </View>
           <TextInput
             style={[styles.input, styles.textArea]}
             placeholder="Describe the issue in detail"
@@ -459,7 +615,9 @@ export default function ReportScreen() {
             {validatingImage ? (
               <View style={styles.imageValidating}>
                 <ActivityIndicator color={colors.primary} size="small" />
-                <Text style={styles.imageValidatingText}>Checking image...</Text>
+                <Text style={styles.imageValidatingText}>
+                  {isAnalyzingImage ? 'Azure AI analyzing issue...' : 'Checking image...'}
+                </Text>
               </View>
             ) : imageUris.length < 5 ? (
               <View style={styles.imageActions}>
@@ -650,6 +808,28 @@ const styles = StyleSheet.create({
   textArea: {
     minHeight: 100,
     paddingTop: 14,
+  },
+  descriptionActions: {
+    flexDirection: 'row',
+    justifyContent: 'flex-end',
+    marginBottom: 8,
+  },
+  voiceButton: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    paddingHorizontal: 10,
+    paddingVertical: 8,
+    borderRadius: 10,
+    backgroundColor: colors.primary,
+  },
+  voiceButtonActive: {
+    backgroundColor: colors.error,
+  },
+  voiceButtonText: {
+    fontSize: 12,
+    fontFamily: 'Inter_600SemiBold',
+    color: '#fff',
   },
   charCount: {
     fontSize: 11,

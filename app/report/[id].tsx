@@ -29,12 +29,23 @@ import { WithdrawButton } from '@/app/(tabs)/my-reports';
 import * as FileSystem from 'expo-file-system/legacy';
 
 function resolveImageUri(uri: string): string | null {
-  if (!uri) return null;
-  if (uri.startsWith('http://') || uri.startsWith('https://')) return uri;
-  if (uri.startsWith('/api/images/')) {
+  const u = typeof uri === 'string' ? uri.trim() : '';
+  if (!u) return null;
+  if (u.startsWith('http://') || u.startsWith('https://')) return u;
+  if (u.startsWith('/api/images/') || u.startsWith('api/images/')) {
     try {
       const base = getApiUrl().replace(/\/$/, '');
-      return `${base}${uri}`;
+      const path = u.startsWith('/') ? u : `/${u}`;
+      return `${base}${path}`;
+    } catch {
+      return null;
+    }
+  }
+  // Back-compat: some reports may store only the filename (e.g. "<uuid>.jpg").
+  if (/^[a-f0-9-]+\.(jpg|jpeg|png|gif)$/i.test(u)) {
+    try {
+      const base = getApiUrl().replace(/\/$/, '');
+      return `${base}/api/images/${u}`;
     } catch {
       return null;
     }
@@ -411,6 +422,8 @@ export default function ReportDetailScreen() {
           <InfoRow icon="account-outline" label="Reported by" value={displayReporter} />
           <View style={detailStyles.separator} />
           <InfoRow icon="calendar-outline" label="Reported on" value={formatDate(report.createdAt)} />
+          <View style={detailStyles.separator} />
+          <InfoRow icon="update" label="Last updated" value={formatDate(report.updatedAt)} />
           {report.resolvedAt && (
             <>
               <View style={detailStyles.separator} />

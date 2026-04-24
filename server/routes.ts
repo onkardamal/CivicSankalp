@@ -4,11 +4,15 @@ import { randomUUID, createHmac, timingSafeEqual } from "crypto";
 import rateLimit from "express-rate-limit";
 import * as fs from "node:fs";
 import * as path from "node:path";
+import * as os from "node:os";
+import multer from "multer";
+import OpenAI from "openai";
+import * as SpeechSDK from "microsoft-cognitiveservices-speech-sdk";
 import { storage } from "./storage";
 import { db } from "./storage";
 import { reports, reportVotes, type Report } from "../shared/schema";
 import { eq, and } from "drizzle-orm";
-import { analyzeIssueWithAI, getAIStatus, validateImageWithAI as validateImageWithProviderAI } from "./ai";
+import { analyzeIssueWithAI, getAIStatus, triageImageWithAI, validateImageWithAI as validateImageWithProviderAI } from "./ai";
 import { writeOfficialComplaintPdfToStream } from "./pdf/official-complaint";
 
 const UPLOADS_DIR = path.resolve(process.cwd(), "uploads", "public");
@@ -314,6 +318,40 @@ export async function registerRoutes(app: Express): Promise<Server> {
   // Apply general rate limiting to all API routes
   app.use("/api", generalLimiter);
 
+  const upload = multer({
+    storage: multer.memoryStorage(),
+    limits: { fileSize: 12 * 1024 * 1024 }, // 12MB
+  });
+
+  const VOICE_TMP_DIR = path.join(os.tmpdir(), "civicsankalp-voice");
+  fs.mkdirSync(VOICE_TMP_DIR, { recursive: true });
+  const voiceUpload = multer({
+    storage: multer.diskStorage({
+      destination: (_req, _file, cb) => cb(null, VOICE_TMP_DIR),
+      filename: (_req, file, cb) => {
+        const ext = path.extname(file.originalname || "").toLowerCase();
+        // Force .wav to match Azure Speech AudioConfig.fromWavFileInput expectations.
+        cb(null, `${randomUUID()}${ext === ".wav" ? ".wav" : ".wav"}`);
+      },
+    }),
+    limits: { fileSize: 12 * 1024 * 1024 }, // 12MB
+  });
+
+  function getOpenAIClient(): OpenAI | null {
+    const apiKey = process.env.OPENAI_API_KEY?.trim() || process.env.AI_INTEGRATIONS_OPENAI_API_KEY?.trim();
+    if (!apiKey) return null;
+    const baseURL = process.env.OPENAI_BASE_URL?.trim() || process.env.AI_INTEGRATIONS_OPENAI_BASE_URL?.trim();
+    return new OpenAI({ apiKey, ...(baseURL ? { baseURL } : {}) });
+  }
+
+  // For Whisper transcription, use a *standard* OpenAI client with the original key only.
+  // This avoids any custom proxy/baseURL behavior that may not support audio endpoints.
+  function getWhisperOpenAIClient(): OpenAI | null {
+    const apiKey = process.env.OPENAI_API_KEY?.trim();
+    if (!apiKey) return null;
+    return new OpenAI({ apiKey });
+  }
+
   // ─── AI Status ─────────────────────────────────────────────────────────────
 
   app.get("/api/ai/status", (_req: Request, res: Response) => {
@@ -441,6 +479,18 @@ export async function registerRoutes(app: Express): Promise<Server> {
       if (buffer.length > MAX_IMAGE_BYTES) {
         return res.status(400).json({ error: `Image must be under ${Math.floor(MAX_IMAGE_BYTES / (1024 * 1024))}MB` });
       }
+
+      // Enforce AI validation/triage (fail-closed if IMAGE_VALIDATION_STRICT=true)
+      const strict = (process.env.IMAGE_VALIDATION_STRICT || "").trim().toLowerCase() === "true";
+      const triage = await triageImageWithAI({
+        imageBase64,
+        mimeType: mimeType || "image/jpeg",
+        strict,
+      });
+      if (!triage.isValid) {
+        return res.status(400).json({ error: triage.reason || "Image rejected by validation." });
+      }
+
       const ext = mimeType === "image/png" ? "png" : mimeType === "image/gif" ? "gif" : "jpg";
       const filename = `${randomUUID()}.${ext}`;
       const cloudUrl = await uploadToCloudStorageIfConfigured(filename, buffer, mimeType || "image/jpeg");
@@ -496,10 +546,104 @@ export async function registerRoutes(app: Express): Promise<Server> {
       if (buf.length > MAX_IMAGE_BYTES) {
         return res.status(400).json({ error: `Image must be under ${Math.floor(MAX_IMAGE_BYTES / (1024 * 1024))}MB` });
       }
-      const result = await validateImageWithProviderAI({ imageBase64, mimeType: mimeType || "image/jpeg" });
-      res.json(result);
+
+      const strict = (process.env.IMAGE_VALIDATION_STRICT || "").trim().toLowerCase() === "true";
+      const triage = await triageImageWithAI({ imageBase64, mimeType: mimeType || "image/jpeg", strict });
+
+      // Backwards compatible payload for older clients (valid/reason),
+      // plus the structured fields for "Zero-Touch Reporting".
+      res.json({
+        valid: triage.isValid,
+        reason: triage.reason,
+        title: triage.title,
+        description: triage.description,
+        category: triage.category,
+        priority_score: triage.priority_score,
+        aiUnavailable: triage.aiUnavailable === true,
+      });
     } catch (e: any) {
       res.status(500).json({ error: e.message });
+    }
+  });
+
+  // ─── Voice Transcription (Whisper) ──────────────────────────────────────────
+  app.post("/api/transcribe-audio", aiLimiter, upload.single("audio"), async (req: Request, res: Response) => {
+    try {
+      const client = getOpenAIClient();
+      if (!client) return res.status(503).json({ error: "OpenAI is not configured. Set OPENAI_API_KEY." });
+
+      const file = (req as any).file as { buffer: Buffer; originalname: string; mimetype: string } | undefined;
+      if (!file?.buffer?.length) return res.status(400).json({ error: "audio file is required (field: audio)" });
+
+      const filename = file.originalname || "recording.m4a";
+      const mime = file.mimetype || "audio/m4a";
+
+      // OpenAI JS SDK accepts File in Node 18+ (Node 22 in this workspace).
+      const blob = new Blob([new Uint8Array(file.buffer)], { type: mime });
+      const audio = new File([blob], filename, { type: mime });
+
+      const result = await client.audio.transcriptions.create({
+        file: audio,
+        model: process.env.WHISPER_MODEL?.trim() || "whisper-1",
+        language: "en",
+      });
+
+      const text = (result as any)?.text;
+      if (typeof text !== "string" || !text.trim()) {
+        return res.status(502).json({ error: "Transcription returned empty text" });
+      }
+
+      res.json({ text: text.trim() });
+    } catch (e: any) {
+      const msg = e?.message ?? String(e);
+      res.status(500).json({ error: msg });
+    }
+  });
+
+  // Voice transcription (Azure Speech) — expects a physical .wav file on disk.
+  app.post("/api/voice/transcribe", aiLimiter, voiceUpload.single("audio"), async (req: Request, res: Response) => {
+    const file = (req as any).file as { path?: string; originalname?: string } | undefined;
+    try {
+      const key = process.env.AZURE_SPEECH_KEY?.trim();
+      const region = process.env.AZURE_SPEECH_REGION?.trim();
+      if (!key || !region) {
+        return res.status(503).json({ error: "Azure Speech not configured. Set AZURE_SPEECH_KEY and AZURE_SPEECH_REGION." });
+      }
+      if (!file?.path) return res.status(400).json({ error: "audio file is required (field: audio)" });
+
+      const speechConfig = SpeechSDK.SpeechConfig.fromSubscription(key, region);
+      speechConfig.speechRecognitionLanguage = "en-IN";
+      // Azure Speech SDK AudioConfig is most reliable with a physical WAV buffer.
+      const wavBuffer = fs.readFileSync(file.path);
+      const audioConfig = SpeechSDK.AudioConfig.fromWavFileInput(wavBuffer);
+      const recognizer = new SpeechSDK.SpeechRecognizer(speechConfig, audioConfig);
+
+      const result = await new Promise<any>((resolve, reject) => {
+        recognizer.recognizeOnceAsync(
+          (r: any) => resolve(r),
+          (err: any) => reject(err),
+        );
+      });
+
+      const reason = result?.reason;
+      const recognized =
+        reason === SpeechSDK.ResultReason.RecognizedSpeech ? String(result.text || "").trim() : "";
+
+      if (!recognized) {
+        const detail = result?.errorDetails ? ` ${String(result.errorDetails)}` : "";
+        return res.status(502).json({ error: `Transcription failed.${detail}` });
+      }
+
+      res.json({ text: recognized });
+    } catch (e: any) {
+      const msg = e?.message ?? String(e);
+      res.status(500).json({ error: msg });
+    } finally {
+      try {
+        if (file?.path && fs.existsSync(file.path)) fs.unlinkSync(file.path);
+      } catch {
+        // best effort cleanup
+      }
     }
   });
 
@@ -922,6 +1066,7 @@ export async function registerRoutes(app: Express): Promise<Server> {
 
       await db.update(reports).set({
         status: "in_progress",
+        resolvedAt: null,
         citizenFeedback: "disputed",
         citizenFeedbackNote: note?.trim() || null,
         citizenFeedbackAt: new Date(),
@@ -1078,7 +1223,12 @@ export async function registerRoutes(app: Express): Promise<Server> {
       const report = await storage.getReportById(String(req.params.id));
       if (!report) return res.status(404).json({ error: "Report not found" });
 
-      const resolvedAt = status === "resolved" ? new Date() : undefined;
+      const resolvedAt =
+        status === "resolved"
+          ? new Date()
+          : report.resolvedAt
+            ? null
+            : undefined;
       const updated = await storage.updateReportStatus(String(req.params.id), status, resolvedAt);
 
       await storage.createStatusUpdate({

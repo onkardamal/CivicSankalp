@@ -124,7 +124,10 @@ export default function ReportCard({ report, onPress }: { report: Report; onPres
         <CategoryIcon category={report.category} size={22} />
         <View style={styles.headerText}>
           <Text style={styles.category}>{catInfo.label}</Text>
-          <Text style={styles.time}>{timeAgo(report.createdAt)}</Text>
+          <Text style={styles.time}>
+            Reported {timeAgo(report.createdAt)}
+            {report.updatedAt && report.updatedAt !== report.createdAt ? ` • Updated ${timeAgo(report.updatedAt)}` : ''}
+          </Text>
         </View>
         <StatusBadge status={report.status} />
       </View>
