@@ -7,7 +7,7 @@ A civic issue reporting platform for Indian citizens. Citizens can report infras
 - **Client**: Expo (React Native) + Expo Router (mobile + web)
 - **Server**: Express.js (TypeScript) API (default port `5000`)
 - **Database**: PostgreSQL via Drizzle ORM
-- **AI**: OpenAI API (optional; used for issue analysis/automation)
+- **AI**: Gemini API (optional; used for issue analysis/automation; defaults to mock mode if not configured)
 - **Image storage**:
   - Local disk (default): stored in `uploads/public/` and served from `/api/images/:filename`
   - Optional cloud storage: Google Cloud Storage when configured via env vars
@@ -34,7 +34,8 @@ Create a `.env.local` (recommended for local dev) or `.env` file.
   - `SESSION_SECRET`: required in production (32+ random bytes)
 
 - **AI (optional)**
-  - `OPENAI_API_KEY`: OpenAI API key
+  - `AI_PROVIDER`: set to `gemini` to enable Gemini, otherwise `mock`
+  - `GEMINI_API_KEY`: Gemini (Google AI Studio) API key
 
 - **Image storage (optional)**
   - `DEFAULT_OBJECT_STORAGE_BUCKET_ID`: GCS bucket name (enables cloud uploads)

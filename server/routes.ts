@@ -8,6 +8,7 @@ import { storage } from "./storage";
 import { db } from "./storage";
 import { reports, reportVotes, type Report } from "../shared/schema";
 import { eq, and } from "drizzle-orm";
+import { analyzeIssueWithAI, validateImageWithAI as validateImageWithProviderAI } from "./ai";
 
 const UPLOADS_DIR = path.resolve(process.cwd(), "uploads", "public");
 const OBJECT_BUCKET = process.env.DEFAULT_OBJECT_STORAGE_BUCKET_ID || "";
@@ -160,30 +161,7 @@ function requireCitizenOwnership(req: Request, res: Response, next: NextFunction
   next();
 }
 
-// ─── AI Functions ─────────────────────────────────────────────────────────────
-
-async function analyzeWithAI(title: string, description: string, category: string): Promise<{
-  aiSummary: string;
-  aiTags: string[];
-  aiPriorityReason: string;
-  priority: number;
-} | null> {
-  // Simulate network delay for realistic UX
-  await new Promise(resolve => setTimeout(resolve, 800));
-  
-  // Return realistic mock data
-  return {
-    aiSummary: `Local issue reported regarding ${category} requiring municipal attention.`,
-    aiTags: [category, "citizen-report", "pending-review"],
-    aiPriorityReason: "Standard priority assigned pending manual administrative review.",
-    priority: 5,
-  };
-}
-
-async function validateImageWithAI(imageBase64: string, mimeType = "image/jpeg"): Promise<{ valid: boolean; reason: string }> {
-  await new Promise(resolve => setTimeout(resolve, 500));
-  return { valid: true, reason: "Image appears valid (auto-approved by local system)." };
-}
+// ─── AI (Provider-backed) ─────────────────────────────────────────────────────
 
 async function sendExpoPushNotification(params: {
   expoPushToken: string;
@@ -506,7 +484,7 @@ export async function registerRoutes(app: Express): Promise<Server> {
       if (buf.length > MAX_IMAGE_BYTES) {
         return res.status(400).json({ error: `Image must be under ${Math.floor(MAX_IMAGE_BYTES / (1024 * 1024))}MB` });
       }
-      const result = await validateImageWithAI(imageBase64, mimeType || "image/jpeg");
+      const result = await validateImageWithProviderAI({ imageBase64, mimeType: mimeType || "image/jpeg" });
       res.json(result);
     } catch (e: any) {
       res.status(500).json({ error: e.message });
@@ -639,7 +617,7 @@ export async function registerRoutes(app: Express): Promise<Server> {
       });
 
       // Run AI analysis in the background (non-blocking)
-      analyzeWithAI(title, description, category).then(async (aiResult) => {
+      analyzeIssueWithAI({ title, description, category }).then(async (aiResult) => {
         if (aiResult && report.id) {
           const routedTag = `department:${routedDepartment.toLowerCase().replace(/\s+/g, "_")}`;
           await storage.updateReportAI(
