@@ -263,7 +263,7 @@ async function uploadToCloudStorageIfConfigured(
   buffer: Buffer,
   mimeType: string,
 ): Promise<string | null> {
-  // Option 1: Mounted object storage directory (common in Replit object store setups)
+  // Option 1: Mounted object storage directory (useful in container/platform setups)
   if (PRIVATE_OBJECT_DIR) {
     try {
       const target = path.join(PRIVATE_OBJECT_DIR, "public", filename);
