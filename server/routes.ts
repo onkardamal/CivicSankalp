@@ -9,6 +9,7 @@ import { db } from "./storage";
 import { reports, reportVotes, type Report } from "../shared/schema";
 import { eq, and } from "drizzle-orm";
 import { analyzeIssueWithAI, validateImageWithAI as validateImageWithProviderAI } from "./ai";
+import { writeOfficialComplaintPdfToStream } from "./pdf/official-complaint";
 
 const UPLOADS_DIR = path.resolve(process.cwd(), "uploads", "public");
 const OBJECT_BUCKET = process.env.DEFAULT_OBJECT_STORAGE_BUCKET_ID || "";
@@ -528,6 +529,41 @@ export async function registerRoutes(app: Express): Promise<Server> {
       res.json(sanitizeReportForViewer(report, viewer));
     } catch (e: any) {
       res.status(500).json({ error: e.message });
+    }
+  });
+
+  // Download: Official Action Kit complaint PDF (citizen-generated)
+  app.get("/api/reports/:id/official-complaint.pdf", async (req: Request, res: Response) => {
+    try {
+      const report = await storage.getReportById(String(req.params.id));
+      if (!report) return res.status(404).json({ error: "Report not found" });
+
+      const filename = `civicsankalp-complaint-${report.id}.pdf`;
+      res.setHeader("Content-Type", "application/pdf");
+      res.setHeader("Content-Disposition", `attachment; filename="${filename}"`);
+      res.setHeader("Cache-Control", "no-store");
+
+      writeOfficialComplaintPdfToStream({ report, stream: res });
+    } catch (e: any) {
+      res.status(500).json({ error: e?.message ?? String(e) });
+    }
+  });
+
+  // Download: Official Action Kit complaint PDF (citizen-generated)
+  app.get("/api/reports/:id/official-complaint.pdf", async (req: Request, res: Response) => {
+    try {
+      const report = await storage.getReportById(String(req.params.id));
+      if (!report) return res.status(404).json({ error: "Report not found" });
+
+      const filename = `civicsankalp-complaint-${report.id}.pdf`;
+      res.setHeader("Content-Type", "application/pdf");
+      res.setHeader("Content-Disposition", `attachment; filename="${filename}"`);
+      // Avoid caching; report status/priority can change.
+      res.setHeader("Cache-Control", "no-store");
+
+      writeOfficialComplaintPdfToStream({ report, stream: res });
+    } catch (e: any) {
+      res.status(500).json({ error: e?.message ?? String(e) });
     }
   });
 

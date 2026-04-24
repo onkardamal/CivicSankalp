@@ -15,6 +15,7 @@ import {
   getComments,
   postComment,
   getPublicStats,
+  downloadOfficialComplaintPdf,
 } from '@/lib/data-store';
 import { ReportComment, Report } from '@/lib/types';
 import { getCategoryInfo, STATUS_LABELS } from '@/constants/categories';
@@ -25,6 +26,7 @@ import StatusTimeline from '@/components/StatusTimeline';
 import { Image } from 'expo-image';
 import { useAuth } from '@/lib/auth-context';
 import { WithdrawButton } from '@/app/(tabs)/my-reports';
+import * as FileSystem from 'expo-file-system';
 
 function resolveImageUri(uri: string): string | null {
   if (!uri) return null;
@@ -242,6 +244,32 @@ export default function ReportDetailScreen() {
     await Share.share({ message, url: webUrl });
   };
 
+  const handleDownloadComplaintPdf = async () => {
+    try {
+      if (Platform.OS === 'web') {
+        const apiOrigin = getApiUrl().replace(/\/$/, '');
+        const url = `${apiOrigin}/api/reports/${report.id}/official-complaint.pdf`;
+        window.open(url, '_blank', 'noopener,noreferrer');
+        return;
+      }
+
+      const { url } = await downloadOfficialComplaintPdf({ reportId: report.id, viewerId: userId });
+      const filename = `civicsankalp-complaint-${report.id}.pdf`;
+      const baseDir =
+        (FileSystem as any).cacheDirectory ??
+        (FileSystem as any).documentDirectory ??
+        '';
+      const targetUri = `${baseDir}${filename}`;
+      const result = await FileSystem.downloadAsync(url, targetUri);
+      await Share.share({
+        url: result.uri,
+        message: `Official complaint PDF for: ${report.title}`,
+      });
+    } catch (e: any) {
+      Alert.alert('Could not download PDF', e?.message ?? 'Please try again.');
+    }
+  };
+
   return (
     <ScrollView
       style={styles.container}
@@ -258,17 +286,30 @@ export default function ReportDetailScreen() {
         >
           <MaterialCommunityIcons name="arrow-left" size={22} color={colors.text} />
         </Pressable>
-        <Pressable
-          style={({ pressed }) => [styles.shareBtn, pressed && { opacity: 0.7 }]}
-          onPress={handleShare}
-          hitSlop={8}
-          accessibilityRole="button"
-          accessibilityLabel="Share report"
-          accessibilityHint="Shares this report with a deep link"
-        >
-          <MaterialCommunityIcons name="share-variant-outline" size={18} color={colors.textSecondary} />
-          <Text style={styles.shareText}>Share</Text>
-        </Pressable>
+        <View style={styles.actionButtons}>
+          <Pressable
+            style={({ pressed }) => [styles.pdfBtn, pressed && { opacity: 0.7 }]}
+            onPress={handleDownloadComplaintPdf}
+            hitSlop={8}
+            accessibilityRole="button"
+            accessibilityLabel="Download Official Complaint PDF"
+            accessibilityHint="Downloads an Official Action Kit complaint PDF for this report"
+          >
+            <MaterialCommunityIcons name="file-pdf-box" size={18} color={colors.textSecondary} />
+            <Text style={styles.shareText}>PDF</Text>
+          </Pressable>
+          <Pressable
+            style={({ pressed }) => [styles.shareBtn, pressed && { opacity: 0.7 }]}
+            onPress={handleShare}
+            hitSlop={8}
+            accessibilityRole="button"
+            accessibilityLabel="Share report"
+            accessibilityHint="Shares this report with a deep link"
+          >
+            <MaterialCommunityIcons name="share-variant-outline" size={18} color={colors.textSecondary} />
+            <Text style={styles.shareText}>Share</Text>
+          </Pressable>
+        </View>
       </View>
       <View style={detailStyles.statusHeader}>
         <StatusBadge status={report.status} size="large" />
@@ -596,7 +637,19 @@ const styles = StyleSheet.create({
     borderRadius: 8,
   },
   topActions: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginBottom: 12 },
+  actionButtons: { flexDirection: 'row', alignItems: 'center', gap: 10 },
   shareBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    paddingHorizontal: 10,
+    paddingVertical: 6,
+    borderRadius: 18,
+    backgroundColor: colors.surface,
+    borderWidth: 1,
+    borderColor: colors.border,
+  },
+  pdfBtn: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: 6,

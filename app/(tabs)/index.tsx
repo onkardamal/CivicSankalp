@@ -1,6 +1,6 @@
 import React, { useCallback, useState, useMemo, useRef, useEffect } from 'react';
 import { View, Text, StyleSheet, FlatList, Pressable, RefreshControl, Platform, TextInput, ActivityIndicator } from 'react-native';
-import MapView, { Marker, PROVIDER_GOOGLE } from '@/components/MapView';
+import MapView, { Marker } from '@/components/MapView';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { MaterialCommunityIcons, Ionicons } from '@expo/vector-icons';
 import { LinearGradient } from 'expo-linear-gradient';
@@ -418,7 +418,6 @@ export default function HomeScreen() {
           <View style={styles.mapWrapper}>
             <MapView
               style={StyleSheet.absoluteFillObject}
-              provider={Platform.OS === 'android' ? PROVIDER_GOOGLE : undefined}
               initialRegion={{
                 latitude: reports[0]?.latitude || 28.6139,
                 longitude: reports[0]?.longitude || 77.2090,

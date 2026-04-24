@@ -107,6 +107,27 @@ export async function getReportById(id: string, viewerId?: string | null): Promi
   }
 }
 
+export async function downloadOfficialComplaintPdf(params: {
+  reportId: string;
+  viewerId?: string | null;
+}): Promise<{ url: string }> {
+  const { reportId, viewerId } = params;
+  const url = new URL(`/api/reports/${reportId}/official-complaint.pdf`, getApiUrl());
+  // Add viewer header for consistency (and future access control), even though the endpoint is public today.
+  const headers: Record<string, string> = {};
+  if (viewerId) headers['X-User-Id'] = viewerId;
+
+  // For native, we’ll download via FileSystem using the returned URL.
+  // For web, the UI can just open this URL to trigger the browser download.
+  // We still do a lightweight fetch here to fail fast if the PDF can’t be generated.
+  const res = await fetch(url.toString(), { credentials: 'include', headers });
+  if (!res.ok) {
+    const text = await res.text().catch(() => '');
+    throw new Error(text || 'Failed to generate PDF');
+  }
+  return { url: url.toString() };
+}
+
 export async function createReport(input: {
   title: string;
   description: string;
