@@ -52,7 +52,7 @@ SESSION_SECRET=at-least-32-random-bytes
 
 ## Environment variables
 
-Use `.env.local` (recommended for local development) or `.env`. Only variables prefixed `EXPO_PUBLIC_` reach the client bundle. `.env.example` covers the common options. It does not include `OPENAI_API_KEY`, `OPENAI_MODEL`, `AZURE_OPENAI_ENDPOINT`, `ALLOWED_ORIGINS` or the image-storage variables listed below.
+The server reads `.env.local` and then `.env` (`server/index.ts`). `npm run db:push` reads only `.env.local`, so put `DATABASE_URL` there (or export it in the shell) before creating the tables. Only variables prefixed `EXPO_PUBLIC_` reach the client bundle. `.env.example` covers the common options. It does not include `OPENAI_API_KEY`, `OPENAI_MODEL`, `AZURE_OPENAI_ENDPOINT`, `ALLOWED_ORIGINS` or the image-storage variables listed below.
 
 - **Database**: `DATABASE_URL`, optional `PG_SSL`.
 - **Admin (required for `/admin`)**: `ADMIN_PASSWORD`, `SESSION_SECRET` (32+ random bytes, required in production).
