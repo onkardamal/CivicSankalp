@@ -120,7 +120,7 @@ Client notes: only variables prefixed `EXPO_PUBLIC_` reach the client bundle. `E
 `.env.example` covers the common options. It does not include `OPENAI_API_KEY`, `OPENAI_MODEL`, `AZURE_OPENAI_ENDPOINT`, `ALLOWED_ORIGINS` or the image-storage variables listed below.
 
 <details>
-<summary>All optional variables</summary>
+<summary>Optional variables</summary>
 
 - **Database**: optional `PG_SSL`.
 - **AI (optional)**: `AI_PROVIDER` is `mock` (default), `gemini`, `openai` or `azure_openai`.
