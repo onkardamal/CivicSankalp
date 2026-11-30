@@ -1,29 +1,10 @@
-<p align="center"><img src="./docs/assets/readme-banner.svg" alt="CivicSankalp: civic issue reporting app and admin dashboard for Indian citizens" width="100%"></p>
-
-<p align="center">
-  <img src="https://img.shields.io/badge/Expo-SDK%2054-22D3EE?labelColor=111A2E" alt="Expo SDK 54">
-  <img src="https://img.shields.io/badge/React%20Native-0.81-22D3EE?labelColor=111A2E" alt="React Native 0.81">
-  <img src="https://img.shields.io/badge/Express-5-8B5CF6?labelColor=111A2E" alt="Express 5">
-  <img src="https://img.shields.io/badge/TypeScript-5.9-8B5CF6?labelColor=111A2E" alt="TypeScript 5.9">
-</p>
+<p align="center"><img src="./docs/assets/readme-banner.svg" alt="CivicSankalp: citizen app and admin dashboard for local infrastructure issues" width="100%"></p>
 
 CivicSankalp is a civic issue reporting platform for Indian citizens. Citizens report infrastructure and community problems, track status updates, earn impact points, upvote shared issues, comment on reports, and confirm or dispute resolutions. Admins manage reports from a web dashboard served by the same API.
 
-**Status:** personal project. There is no hosted live demo; run it locally with the steps below.
+> **Status:** personal project. There is no hosted live demo; run it locally with the steps below.
 
-## Contents
-
-- [Problem](#problem)
-- [Features](#features)
-- [Architecture](#architecture)
-- [Tech stack](#tech-stack)
-- [Demo](#demo)
-- [Getting started](#getting-started)
-- [Testing](#testing)
-- [Known limitations](#known-limitations)
-- [Security](#security)
-- [Contributing](#contributing)
-- [License](#license)
+**Contents:** [Problem](#problem) · [Features](#features) · [Architecture](#architecture) · [Tech stack](#tech-stack) · [Demo](#demo) · [Getting started](#getting-started) · [Testing](#testing) · [Known limitations](#known-limitations) · [Security](#security) · [Contributing](#contributing) · [License](#license)
 
 ## Problem
 
@@ -53,11 +34,10 @@ Local problems such as damaged roads or broken street lights are often reported 
 ```mermaid
 flowchart LR
     App["Expo app, citizen<br/>native and web"] -->|"HTTP /api"| API["Express 5 server<br/>port 5000"]
-    Admin["Admin web page /admin"] -->|"HTTP /api"| API
-    API -->|"serves /admin"| Admin
+    Admin["Admin web page"] -->|"HTTP /api, page served at /admin"| API
     API -->|"Drizzle ORM"| DB["PostgreSQL"]
     API --> AI["AI provider layer<br/>mock, Gemini, OpenAI, Azure OpenAI"]
-    API --> IMG["Image storage<br/>local disk or GCS"]
+    API --> IMG["Image storage<br/>local disk, mounted dir or GCS"]
     API --> PDF["Complaint PDF<br/>pdfkit"]
 ```
 
@@ -65,7 +45,14 @@ flowchart LR
 - **Server**: Express 5 (TypeScript), default port `5000` (`PORT` overrides it, `server/index.ts`). It serves the API under `/api` and the admin dashboard at `/admin`, which sends `server/templates/admin.html` (`server/routes.ts`). The admin page calls the same `/api` endpoints.
 - **Database**: PostgreSQL through Drizzle ORM (`server/storage.ts`). The 6 tables are defined in `shared/schema.ts`: `citizen_profiles`, `reports`, `status_updates`, `report_comments`, `report_votes`, `users`.
 - **AI (optional)**: `server/ai.ts` puts one interface in front of Gemini, OpenAI, Azure OpenAI or a mock provider. The default is `mock`, so the app runs without any API key.
-- **Complaint PDF and images**: `GET /api/reports/:id/official-complaint.pdf` generates an A4 complaint document (`server/pdf/official-complaint.ts`, built with `pdfkit`). Uploaded images are stored on local disk by default (`uploads/public/`, served from `/api/images/:filename`), or in Google Cloud Storage when configured through environment variables (`uploadToCloudStorageIfConfigured` in `server/routes.ts`).
+- **Complaint PDF and images**: `GET /api/reports/:id/official-complaint.pdf` generates an A4 complaint document (`server/pdf/official-complaint.ts`, built with `pdfkit`). Uploaded images are stored by `uploadToCloudStorageIfConfigured` in `server/routes.ts`, which tries each option in order:
+  1. If `PRIVATE_OBJECT_DIR` is set, the file is written to `<PRIVATE_OBJECT_DIR>/public/` and served from `/api/images/:filename`.
+  2. Otherwise (or if that write fails), if `DEFAULT_OBJECT_STORAGE_BUCKET_ID` is set, the file is uploaded to that Google Cloud Storage bucket under `public/`. The returned URL uses `PUBLIC_OBJECT_SEARCH_PATHS` when that is an `http(s)` URL, otherwise `https://storage.googleapis.com/<bucket>/public/<file>`.
+  3. If neither is set, or neither succeeds, the file is written to local disk at `uploads/public/` and served from `/api/images/:filename`.
+
+The server exposes endpoints under `/api` for reports, citizens, comments, uploads and admin workflows. See `server/routes.ts` for the full list.
+
+### Project structure
 
 ```
 app/            Expo Router screens (tabs, report detail, onboarding, privacy, terms)
@@ -73,10 +60,9 @@ components/     Shared UI (map, report cards, status timeline, category picker)
 lib/            Auth context, data store, API client, push notifications
 server/         Express API, AI provider layer, PDF generation, admin template
 shared/         Drizzle schema shared by client and server
-scripts/        check.mjs (CI checks), smoke-api.mjs (API smoke test)
+scripts/        check.mjs (CI checks), smoke-api.mjs (API smoke test),
+                build.js (static Expo build, needs EXPO_PUBLIC_DOMAIN)
 ```
-
-The server exposes endpoints under `/api` for reports, citizens, comments, uploads and admin workflows. See `server/routes.ts` for the full list.
 
 ## Tech stack
 
@@ -122,20 +108,33 @@ SESSION_SECRET=at-least-32-random-bytes
 
 ### Environment variables
 
-The server reads `.env.local` and then `.env` (`server/index.ts`). `npm run db:push` reads only `.env.local`, so put `DATABASE_URL` there (or export it in the shell) before creating the tables. Only variables prefixed `EXPO_PUBLIC_` reach the client bundle. `.env.example` covers the common options. It does not include `OPENAI_API_KEY`, `OPENAI_MODEL`, `AZURE_OPENAI_ENDPOINT`, `ALLOWED_ORIGINS` or the image-storage variables listed below.
+The server reads `.env.local` and then `.env` (`server/index.ts`). `npm run db:push` reads only `.env.local`, so put `DATABASE_URL` there (or export it in the shell) before creating the tables.
 
-- **Database**: `DATABASE_URL`, optional `PG_SSL`.
+Required:
+
+- **Database**: `DATABASE_URL`.
 - **Admin (required for `/admin`)**: `ADMIN_PASSWORD`, `SESSION_SECRET` (32+ random bytes, required in production).
+
+Client notes: only variables prefixed `EXPO_PUBLIC_` reach the client bundle. `EXPO_PUBLIC_API_URL` sets the API base URL for the native app (default `http://localhost:5000`). The web build always uses `http://localhost:5000` (`lib/query-client.ts`).
+
+`.env.example` covers the common options. It does not include `OPENAI_API_KEY`, `OPENAI_MODEL`, `AZURE_OPENAI_ENDPOINT`, `ALLOWED_ORIGINS` or the image-storage variables listed below.
+
+<details>
+<summary>All optional variables</summary>
+
+- **Database**: optional `PG_SSL`.
 - **AI (optional)**: `AI_PROVIDER` is `mock` (default), `gemini`, `openai` or `azure_openai`.
   - Gemini: `GEMINI_API_KEY`, optional `GEMINI_TEXT_MODEL`, `GEMINI_VISION_MODEL`.
   - OpenAI: `OPENAI_API_KEY`, optional `OPENAI_MODEL`.
   - Azure OpenAI: `AZURE_OPENAI_API_KEY`, `AZURE_RESOURCE_NAME` (or `AZURE_OPENAI_ENDPOINT`), `AZURE_OPENAI_DEPLOYMENT` (or the `_TEXT` and `_VISION` variants).
   - `IMAGE_VALIDATION_STRICT=true` rejects uploads when AI validation fails or is unavailable.
 - **Voice transcription (optional, not in `.env.example`)**: `OPENAI_API_KEY` and optional `WHISPER_MODEL` for `/api/transcribe-audio`; `AZURE_SPEECH_KEY` and `AZURE_SPEECH_REGION` for `/api/voice/transcribe`.
-- **Image storage (optional)**: `DEFAULT_OBJECT_STORAGE_BUCKET_ID`, `PUBLIC_OBJECT_SEARCH_PATHS`, `PRIVATE_OBJECT_DIR`.
+- **Image storage (optional)**: `PRIVATE_OBJECT_DIR`, `DEFAULT_OBJECT_STORAGE_BUCKET_ID`, `PUBLIC_OBJECT_SEARCH_PATHS` (see [Architecture](#architecture) for the order they are tried).
 - **CORS (optional)**: `ALLOWED_ORIGINS`, a comma-separated list.
-- **Client**: `EXPO_PUBLIC_API_URL` sets the API base URL for the native app (default `http://localhost:5000`). The web build always uses `http://localhost:5000` (`lib/query-client.ts`). `EXPO_PUBLIC_GOOGLE_MAPS_ANDROID_API_KEY` enables Android maps.
+- **Client**: `EXPO_PUBLIC_GOOGLE_MAPS_ANDROID_API_KEY` enables Android maps.
 - **Deployment domain**: `EXPO_PUBLIC_DOMAIN` is read by `scripts/build.js` for the static Expo build and by the server's CORS allow-list (`server/index.ts`). The client does not read it at runtime.
+
+</details>
 
 ### Production build
 
@@ -154,9 +153,7 @@ npm run check
 
 There are no unit tests or UI tests. The smoke test covers a few read endpoints only; it does not exercise report submission, uploads, AI providers or the admin flow.
 
-GitHub Actions (`.github/workflows/ci.yml`) runs the same `npm run check` on every push and pull request, against a PostgreSQL 16 service container on Node 22.
-
-> **Note (2026-11-30):** GitHub Actions runs are currently not starting because the owner account is locked by a billing issue. GitHub reports: "The job was not started because your account is locked due to a billing issue." CI status on recent commits is therefore not a signal about the code. A local `npm ci` followed by `npm run check` passed on Node v24.14.0 (CI pins Node 22), with the smoke test skipped because `DATABASE_URL` was not set. Remove this note once CI runs again.
+CI (GitHub Actions, `.github/workflows/ci.yml`) is configured to run `npm run check` against PostgreSQL 16 on Node 22 on every push and pull request. As of 2026-11-30, runs for this account are not starting (a GitHub account issue, not a code failure); `npm run check` passed locally on Node 24, with the API smoke test skipped because `DATABASE_URL` was not set.
 
 ## Known limitations
 
